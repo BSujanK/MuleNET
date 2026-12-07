@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import math
+import statistics
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,7 +14,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from contract import MODELS, SCHEMAS, validate_artifacts  # noqa: E402
+from contract import ALERT_FRACTION, B_FRACTION, MODELS, SCHEMAS, validate_artifacts  # noqa: E402
 
 SEED = 0
 N_ACCOUNTS = 400
@@ -24,7 +26,11 @@ SPLIT_SIZE = {"train": 1800, "val": 600, "test": 600}
 BASE_TS = 1_661_990_400
 DAY = 86_400
 TAIL_SECONDS = 6 * 3600
+TAIL_CUTOFF_TS = BASE_TS + N_DAYS * DAY - TAIL_SECONDS
+CODE_VERSION = "fixture"
 THRESHOLD = 0.5
+FIXTURE_MODELS = tuple(m for m in MODELS if m != "gbt_baseline")
+DEFAULT_MODEL = "mega_pna_ens"
 PATTERN_TYPES = ("FAN-OUT", "FAN-IN", "CYCLE", "SCATTER-GATHER")
 CURRENCIES = ("US Dollar", "Euro", "Swiss Franc", "Yen")
 PAY_FORMATS = ("Cheque", "Credit Card", "ACH", "Wire", "Cash", "Reinvestment", "Bitcoin")
@@ -132,6 +138,12 @@ def _prob(rng, labels: np.ndarray, a: float, b: float, c: float, d: float) -> np
     return np.where(labels == 1, rng.beta(a, b, len(labels)), rng.beta(c, d, len(labels)))
 
 
+def _top_k(values: np.ndarray, k: int) -> np.ndarray:
+    mask = np.zeros(len(values), dtype=bool)
+    mask[np.argsort(-values, kind="stable")[:k]] = True
+    return mask
+
+
 def build(out_dir: Path) -> None:
     rng = np.random.default_rng(SEED)
     plan, n_rings = _plan(rng)
@@ -140,7 +152,6 @@ def build(out_dir: Path) -> None:
 
     banks = [f"{i % N_BANKS:03d}" for i in range(N_ACCOUNTS)]
     accts = [f"{0x800000000 + i * 4099:09X}" for i in range(N_ACCOUNTS)]
-    last_ts = BASE_TS + N_DAYS * DAY - TAIL_SECONDS
     cols = {
         "edge_id": np.arange(n, dtype=np.int64),
         "ts": np.array([t.ts for t in plan.txs], dtype=np.int64),
@@ -155,7 +166,7 @@ def build(out_dir: Path) -> None:
         "pay_format": [t.fmt for t in plan.txs],
         "is_laundering": np.array([t.laundering for t in plan.txs], dtype=np.int8),
         "split": [t.split for t in plan.txs],
-        "in_tail": np.array([t.split == "test" and t.ts >= last_ts for t in plan.txs]),
+        "in_tail": np.array([t.split == "test" and t.ts >= TAIL_CUTOFF_TS for t in plan.txs]),
     }
     tx_table = pa.table(cols, schema=SCHEMAS["transactions"])
 
@@ -173,15 +184,17 @@ def build(out_dir: Path) -> None:
         probs[model] = p.astype(np.float32)
     probs["mega_pna_ens"] = ((probs["multi_pna_eu"] + probs["mega_pna"]) / 2).astype(np.float32)
 
+    n_b01 = math.ceil(B_FRACTION * len(test_idx))
     scores = {
-        "edge_id": np.concatenate([test_idx.astype(np.int64)] * len(MODELS)),
-        "model": [m for m in MODELS for _ in test_idx],
-        "prob": np.concatenate([probs[m] for m in MODELS]),
+        "edge_id": np.concatenate([test_idx.astype(np.int64)] * len(FIXTURE_MODELS)),
+        "model": [m for m in FIXTURE_MODELS for _ in test_idx],
+        "prob": np.concatenate([probs[m] for m in FIXTURE_MODELS]),
     }
     scores["flagged"] = scores["prob"] >= THRESHOLD
+    scores["flagged_b01"] = np.concatenate([_top_k(probs[m], n_b01) for m in FIXTURE_MODELS])
     scores_table = pa.table(scores, schema=SCHEMAS["scores"])
 
-    ens = dict(zip(test_idx.tolist(), probs["mega_pna_ens"].tolist()))
+    ens = dict(zip(test_idx.tolist(), probs[DEFAULT_MODEL].tolist()))
     ring_edge_ids = {r: [i for i in test_idx if plan.txs[i].ring == r] for r in range(n_rings)}
     pattern_edge_ids: dict[int, list[int]] = {}
     for i, t in enumerate(plan.txs):
@@ -242,6 +255,8 @@ def build(out_dir: Path) -> None:
             for a in (t.src, t.dst):
                 risk[a].append(ens[i])
                 flagged[a] += ens[i] >= THRESHOLD
+    account_risk = {a: max(r) for a, r in risk.items() if r}
+    alerted = _top_accounts(account_risk)
     acct_rows = [{
         "acct_key": f"{banks[a]}:{accts[a]}",
         "risk_max": max(risk[a], default=0.0),
@@ -252,6 +267,7 @@ def build(out_dir: Path) -> None:
         "label_touch": int(a in touch),
         "label_sender": int(a in sender),
         "in_pattern": int(a in in_pattern),
+        "alerted_1pct": a in alerted,
         "ring_id": ring_of_acct.get(a),
     } for a in range(N_ACCOUNTS)]
     accounts_table = pa.Table.from_pylist(acct_rows, schema=SCHEMAS["accounts"])
@@ -263,26 +279,130 @@ def build(out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, table in tables.items():
         pq.write_table(table, out_dir / f"{name}.parquet", compression="zstd")
-    (out_dir / "metrics.json").write_text(json.dumps(_metrics(), indent=2) + "\n", encoding="utf-8")
+    (out_dir / "metrics.json").write_text(json.dumps(_metrics(_ring_metrics(plan, ens, pattern_edge_ids)), indent=2) + "\n", encoding="utf-8")
 
 
-def _metrics() -> dict:
-    def block(f1, f1_std, pr_auc, precision, recall, threshold, f1_no_tail, a, b):
-        return {
-            "seeds": [0, 1, 2], "f1_mean": f1, "f1_std": f1_std, "pr_auc_mean": pr_auc,
-            "precision_mean": precision, "recall_mean": recall, "threshold": threshold,
-            "threshold_source": "val", "f1_no_tail": f1_no_tail, "ring_recall_A": a, "ring_recall_B": b,
-        }
+def _top_accounts(account_risk: dict[int, float]) -> set[int]:
+    k = math.ceil(ALERT_FRACTION * len(account_risk))
+    return set(sorted(account_risk, key=lambda a: (-account_risk[a], a))[:k])
 
+
+def _ring_recall(plan: Plan, ens: dict[int, float], edge_ids: list[int], patterns: dict[int, list[int]],
+                 tail_included: bool) -> dict:
+    window = set(edge_ids)
+    account_risk: dict[int, float] = {}
+    for i in edge_ids:
+        for a in (plan.txs[i].src, plan.txs[i].dst):
+            account_risk[a] = max(account_risk.get(a, 0.0), ens[i])
+    alerted = _top_accounts(account_risk)
+    n_flagged = math.ceil(B_FRACTION * len(edge_ids))
+    flagged = set(sorted(edge_ids, key=lambda i: (-ens[i], i))[:n_flagged])
+
+    caught_a = caught_b = evaluable = 0
+    for edges in patterns.values():
+        in_window = [i for i in edges if i in window]
+        if not in_window:
+            continue
+        evaluable += 1
+        members = {a for i in in_window for a in (plan.txs[i].src, plan.txs[i].dst)}
+        caught_a += len(members & alerted) / len(members) >= 0.5
+        caught_b += bool(flagged & set(in_window))
+
+    def recall(caught: int, budget: int, criterion: str) -> dict:
+        return {"value": caught / evaluable, "n_caught": caught, "n_evaluable": evaluable,
+                "budget": budget, "criterion": criterion, "tail_included": tail_included}
+
+    precision = sum(any(plan.txs[i].laundering and a in (plan.txs[i].src, plan.txs[i].dst)
+                        for i in edge_ids) for a in alerted) / len(alerted)
     return {
+        "A": recall(caught_a, len(alerted),
+                    "alert top 1% of accounts; caught if >=50% of a pattern's test-window accounts are alerted"),
+        "B": recall(caught_b, len(flagged),
+                    "flag top 0.1% of test edges; caught if >=1 test-window pattern edge is flagged"),
+        "precision": precision,
+    }
+
+
+def _ring_metrics(plan: Plan, ens: dict[int, float], patterns: dict[int, list[int]]) -> dict:
+    all_test = sorted(ens)
+    no_tail = [i for i in all_test if plan.txs[i].ts < TAIL_CUTOFF_TS]
+    full = _ring_recall(plan, ens, all_test, patterns, True)
+    trimmed = _ring_recall(plan, ens, no_tail, patterns, False)
+    return {
+        "A": full["A"], "A_no_tail": trimmed["A"], "B": full["B"], "B_no_tail": trimmed["B"],
+        "account_precision_at_1pct": full["precision"],
+        "n_patterns_total": len(patterns),
+    }
+
+
+_RUNS = {
+    "multi_pna_eu": [
+        (0, 400, 400, "complete", 66.9, 66.1, 66.9, 0.62),
+        (1, 400, 400, "complete", 64.8, 65.2, 65.9, 0.60),
+        (2, 212, 400, "partial", 58.0, 57.6, 58.4, 0.51),
+    ],
+    "mega_pna": [
+        (0, 400, 400, "complete", 73.9, 72.4, 73.1, 0.70),
+        (1, 400, 400, "complete", 72.1, 71.6, 72.6, 0.68),
+        (2, 400, 400, "complete", 73.0, 74.0, 74.5, 0.71),
+    ],
+}
+
+
+_PRECISION_RECALL_NO_TAIL = {
+    "multi_pna_eu": (0.71, 0.63, 0.7),
+    "mega_pna": (0.78, 0.69, 0.6),
+}
+
+
+def _mean_std(values: list[float]) -> tuple[float, float | None]:
+    return round(statistics.fmean(values), 2), (round(statistics.stdev(values), 2) if len(values) > 1 else None)
+
+
+def _model_block(model: str) -> dict:
+    keys = ("seed", "epochs_run", "target_epochs", "status", "val_f1", "f1_argmax", "f1_tuned", "pr_auc")
+    runs = [{**dict(zip(keys[:4], r[:4])), "code_version": CODE_VERSION, **dict(zip(keys[4:], r[4:]))}
+            for r in _RUNS[model]]
+    done = [r for r in runs if r["status"] == "complete"]
+    precision, recall, no_tail_gain = _PRECISION_RECALL_NO_TAIL[model]
+    argmax, tuned = _mean_std([r["f1_argmax"] for r in done]), _mean_std([r["f1_tuned"] for r in done])
+    return {
+        "runs": runs,
+        "n_seeds": len(done),
+        "preliminary": len(done) < 3,
+        "score_seed": sorted(done, key=lambda r: r["val_f1"])[len(done) // 2]["seed"],
+        "f1_argmax_mean": argmax[0], "f1_argmax_std": argmax[1],
+        "f1_tuned_mean": tuned[0], "f1_tuned_std": tuned[1],
+        "threshold": 0.5, "threshold_source": "val",
+        "f1_no_tail_argmax_mean": round(argmax[0] + no_tail_gain, 2), "f1_no_tail_argmax_std": argmax[1],
+        "precision_mean": precision, "recall_mean": recall,
+        "pr_auc_mean": round(statistics.fmean(r["pr_auc"] for r in done), 2),
+    }
+
+
+def _metrics(rings: dict) -> dict:
+    ens = {
+        "runs": [], "n_seeds": 3, "preliminary": False, "score_seed": None,
+        "f1_argmax_mean": 74.3, "f1_argmax_std": None, "f1_tuned_mean": 74.9, "f1_tuned_std": None,
+        "threshold": 0.5, "threshold_source": "val",
+        "f1_no_tail_argmax_mean": 75.0, "f1_no_tail_argmax_std": None,
+        "precision_mean": 0.8, "recall_mean": 0.7, "pr_auc_mean": 0.72,
+    }
+    return {
+        "schema_version": 2,
+        "default_model": DEFAULT_MODEL,
+        "tail_cutoff_ts": TAIL_CUTOFF_TS,
         "models": {
-            "multi_pna_eu": block(66.4, 2.9, 0.62, 0.71, 0.63, 0.46, 67.2, None, None),
-            "mega_pna": block(72.8, 1.7, 0.69, 0.78, 0.69, 0.51, 73.5, None, None),
-            "mega_pna_ens": block(74.3, 0.9, 0.71, 0.80, 0.70, 0.5, 75.0, 0.83, 0.67),
+            "multi_pna_eu": _model_block("multi_pna_eu"),
+            "mega_pna": _model_block("mega_pna"),
+            "mega_pna_ens": ens,
         },
+        "rings": rings,
         "published": {
-            "multi_pna_eu": {"f1_mean": 68.16, "f1_std": 2.65},
-            "mega_pna": {"f1_mean": 74.01, "f1_std": 1.55},
+            "multi_pna_eu": {"f1_mean": 68.16, "f1_std": 2.65,
+                             "source": "Multi-GNN AAAI 2024 (arXiv 2306.11586) Table 2"},
+            "mega_pna": {"f1_mean": 74.01, "f1_std": 1.55,
+                         "source": "MEGA TMLR (arXiv 2412.00241) Table 16"},
         },
     }
 

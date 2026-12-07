@@ -1,65 +1,174 @@
 {
+  "schema_version": 2,
+  "default_model": "mega_pna_ens",
+  "tail_cutoff_ts": 1662832800,
   "models": {
     "multi_pna_eu": {
-      "seeds": [
-        0,
-        1,
-        2
+      "runs": [
+        {
+          "seed": 0,
+          "epochs_run": 400,
+          "target_epochs": 400,
+          "status": "complete",
+          "code_version": "fixture",
+          "val_f1": 66.9,
+          "f1_argmax": 66.1,
+          "f1_tuned": 66.9,
+          "pr_auc": 0.62
+        },
+        {
+          "seed": 1,
+          "epochs_run": 400,
+          "target_epochs": 400,
+          "status": "complete",
+          "code_version": "fixture",
+          "val_f1": 64.8,
+          "f1_argmax": 65.2,
+          "f1_tuned": 65.9,
+          "pr_auc": 0.6
+        },
+        {
+          "seed": 2,
+          "epochs_run": 212,
+          "target_epochs": 400,
+          "status": "partial",
+          "code_version": "fixture",
+          "val_f1": 58.0,
+          "f1_argmax": 57.6,
+          "f1_tuned": 58.4,
+          "pr_auc": 0.51
+        }
       ],
-      "f1_mean": 66.4,
-      "f1_std": 2.9,
-      "pr_auc_mean": 0.62,
-      "precision_mean": 0.71,
-      "recall_mean": 0.63,
-      "threshold": 0.46,
-      "threshold_source": "val",
-      "f1_no_tail": 67.2,
-      "ring_recall_A": null,
-      "ring_recall_B": null
-    },
-    "mega_pna": {
-      "seeds": [
-        0,
-        1,
-        2
-      ],
-      "f1_mean": 72.8,
-      "f1_std": 1.7,
-      "pr_auc_mean": 0.69,
-      "precision_mean": 0.78,
-      "recall_mean": 0.69,
-      "threshold": 0.51,
-      "threshold_source": "val",
-      "f1_no_tail": 73.5,
-      "ring_recall_A": null,
-      "ring_recall_B": null
-    },
-    "mega_pna_ens": {
-      "seeds": [
-        0,
-        1,
-        2
-      ],
-      "f1_mean": 74.3,
-      "f1_std": 0.9,
-      "pr_auc_mean": 0.71,
-      "precision_mean": 0.8,
-      "recall_mean": 0.7,
+      "n_seeds": 2,
+      "preliminary": true,
+      "score_seed": 0,
+      "f1_argmax_mean": 65.65,
+      "f1_argmax_std": 0.64,
+      "f1_tuned_mean": 66.4,
+      "f1_tuned_std": 0.71,
       "threshold": 0.5,
       "threshold_source": "val",
-      "f1_no_tail": 75.0,
-      "ring_recall_A": 0.83,
-      "ring_recall_B": 0.67
+      "f1_no_tail_argmax_mean": 66.35,
+      "f1_no_tail_argmax_std": 0.64,
+      "precision_mean": 0.71,
+      "recall_mean": 0.63,
+      "pr_auc_mean": 0.61
+    },
+    "mega_pna": {
+      "runs": [
+        {
+          "seed": 0,
+          "epochs_run": 400,
+          "target_epochs": 400,
+          "status": "complete",
+          "code_version": "fixture",
+          "val_f1": 73.9,
+          "f1_argmax": 72.4,
+          "f1_tuned": 73.1,
+          "pr_auc": 0.7
+        },
+        {
+          "seed": 1,
+          "epochs_run": 400,
+          "target_epochs": 400,
+          "status": "complete",
+          "code_version": "fixture",
+          "val_f1": 72.1,
+          "f1_argmax": 71.6,
+          "f1_tuned": 72.6,
+          "pr_auc": 0.68
+        },
+        {
+          "seed": 2,
+          "epochs_run": 400,
+          "target_epochs": 400,
+          "status": "complete",
+          "code_version": "fixture",
+          "val_f1": 73.0,
+          "f1_argmax": 74.0,
+          "f1_tuned": 74.5,
+          "pr_auc": 0.71
+        }
+      ],
+      "n_seeds": 3,
+      "preliminary": false,
+      "score_seed": 2,
+      "f1_argmax_mean": 72.67,
+      "f1_argmax_std": 1.22,
+      "f1_tuned_mean": 73.4,
+      "f1_tuned_std": 0.98,
+      "threshold": 0.5,
+      "threshold_source": "val",
+      "f1_no_tail_argmax_mean": 73.27,
+      "f1_no_tail_argmax_std": 1.22,
+      "precision_mean": 0.78,
+      "recall_mean": 0.69,
+      "pr_auc_mean": 0.7
+    },
+    "mega_pna_ens": {
+      "runs": [],
+      "n_seeds": 3,
+      "preliminary": false,
+      "score_seed": null,
+      "f1_argmax_mean": 74.3,
+      "f1_argmax_std": null,
+      "f1_tuned_mean": 74.9,
+      "f1_tuned_std": null,
+      "threshold": 0.5,
+      "threshold_source": "val",
+      "f1_no_tail_argmax_mean": 75.0,
+      "f1_no_tail_argmax_std": null,
+      "precision_mean": 0.8,
+      "recall_mean": 0.7,
+      "pr_auc_mean": 0.72
     }
+  },
+  "rings": {
+    "A": {
+      "value": 0.16666666666666666,
+      "n_caught": 2,
+      "n_evaluable": 12,
+      "budget": 4,
+      "criterion": "alert top 1% of accounts; caught if >=50% of a pattern's test-window accounts are alerted",
+      "tail_included": true
+    },
+    "A_no_tail": {
+      "value": 0.16666666666666666,
+      "n_caught": 2,
+      "n_evaluable": 12,
+      "budget": 4,
+      "criterion": "alert top 1% of accounts; caught if >=50% of a pattern's test-window accounts are alerted",
+      "tail_included": false
+    },
+    "B": {
+      "value": 0.08333333333333333,
+      "n_caught": 1,
+      "n_evaluable": 12,
+      "budget": 1,
+      "criterion": "flag top 0.1% of test edges; caught if >=1 test-window pattern edge is flagged",
+      "tail_included": true
+    },
+    "B_no_tail": {
+      "value": 0.08333333333333333,
+      "n_caught": 1,
+      "n_evaluable": 12,
+      "budget": 1,
+      "criterion": "flag top 0.1% of test edges; caught if >=1 test-window pattern edge is flagged",
+      "tail_included": false
+    },
+    "account_precision_at_1pct": 1.0,
+    "n_patterns_total": 14
   },
   "published": {
     "multi_pna_eu": {
       "f1_mean": 68.16,
-      "f1_std": 2.65
+      "f1_std": 2.65,
+      "source": "Multi-GNN AAAI 2024 (arXiv 2306.11586) Table 2"
     },
     "mega_pna": {
       "f1_mean": 74.01,
-      "f1_std": 1.55
+      "f1_std": 1.55,
+      "source": "MEGA TMLR (arXiv 2412.00241) Table 16"
     }
   }
 }
