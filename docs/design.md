@@ -173,3 +173,49 @@ The 02:00–04:00 window is buffer.
 - Multi-PNA+EU ≥ 64 mean (published 68.16 ± 2.65; independent re-run 67.35 ± 2.89).
 - MEGA-PNA beats Multi-PNA+EU by more than the larger of the two standard deviations.
 - Ring recall B reported for the best model.
+
+## 7. Review resolutions (2026-12-07, from `docs/design-review.md`)
+
+These override earlier sections where they conflict.
+
+**Blockers**
+- **B1. Wall-clock guard.** The trainer takes `train.max_wall_hours` (10.5 on Kaggle). It stops before the next epoch would cross the limit, after saving the checkpoint, export and `run_metrics.json` with `stopped_reason`. Best-so-far exports are written at every new best-validation epoch.
+- **B2. Run layout.** Each account runs one kernel per wave, with two processes (GPU 0 and GPU 1). Each process uses `out_dir=/kaggle/working/<model>_seed<seed>`, and shared paths are guarded.
+- **B3. Edge-id proof.** `edge_scores.parquet` carries `label int8`. `ml/post` checks it against the raw `Is Laundering` on 100% of rows, and recomputes argmax F1 to equal the trainer's `test_f1` within 1e-6. Any mismatch stops `ml/post`.
+- **B4. Headline metric.** The headline is argmax F1 per seed, the paper's protocol, so it is comparable to published numbers. F1 at the validation-tuned threshold is reported as a separate row and never compared with published numbers.
+- **B5. Data prep.** The upstream dataloader builds `formatted_transactions.csv` and ports from the raw CSV on first use. The patched loader also writes `edge_map.parquet` (EdgeID → raw row index) and `split_ids.parquet` (edge_id, split). The calibration kernel saves that processed cache as output, and it becomes a private Kaggle dataset attached to every training kernel. `ml/post` builds `transactions.parquet` from the raw CSV joined through `edge_map`.
+- **B6. Patch test before wave 1.** A smoke kernel runs the vendored, patched code with `iter_per_epoch 8`, `max_epoch 3` and `eval_period 1`. It stops via `max_wall_hours`, resumes, and checks that the export, the label column, F1 equality and the kept `best_epoch` all hold. Wave 1 uses upstream `eval_period` (4).
+- **B7. Gates**, recorded in `docs/calibration.md`. E is the number of epochs that fit in 10.5 h including evaluation, measured by calibration.
+  - **G1 (environment, decide by 02:30):** if the uv Py3.10 environment fails, port to the image's torch/Python with the pandas fallback. If neither gives F1 > 0, fall back to `gbt_baseline` (M11).
+  - **G2 (budget):** if E ≥ 50% of the configured epochs, keep the config. If E is 15–50%, keep it and label the result "truncated". If E < 15%, use neighbours [50, 50] as a disclosed deviation, or move GPUs to Multi-PNA+EU. Each model gets one `target_epochs` in `runs.yaml`.
+  - **G3 (two processes per kernel):** only if combined throughput is ≥ 1.3× one process and peak RAM ≤ 24 GB. Otherwise run one process per kernel.
+  - **G4 (14:30):** seeds that did not reach `target_epochs` in wave 1 are resumed in wave 2; no new seeds start for that model.
+
+**Majors**
+- **M1. Wave cut-offs.** The deliverable is locked on wave-1 artifacts by about 16:00 on 8 Dec. Wave 2 has a hard stop at 00:15 on 9 Dec. Outputs that arrive by 00:45 are merged with one `ml/post` command, and later ones are reported as in progress.
+- **M2. Seeds.** The floor is the user's account alone: 1 seed per model, labelled preliminary. The headline includes only seeds with `epochs_run == target_epochs`; others are listed as partial. Models are compared at the same epoch fraction. The §6 criteria are "not evaluable" with fewer than 3 complete seeds.
+- **M3. Quota.** Every owner records their remaining GPU hours before S5. Wave size is at most the remaining hours minus 1 h. Seed 0 of both models runs on the user's account.
+- **M4. Resume.** The checkpoint holds model, optimiser, scheduler, epoch, best val F1, best epoch and RNG states. A resume copies from `/kaggle/input` into `/kaggle/working` and runs on the same owner's account. `ml/post` keeps the later best-validation result. The smoke kernel tests resume (B6).
+- **M5. Ring and account metrics.**
+  - Account score is the maximum probability over its test-window edges, from `default_model`. Rings are weakly connected components of at least 3 alerted accounts.
+  - Account labels are computed in the test window only. `label_touch` means the account touches a laundering edge; `label_sender` means it sends one.
+  - Patterns come from `HI-Small_Patterns.txt` (BEGIN/END blocks), joined to edges on (timestamp, from bank+account, to bank+account, amount paid, currency). Each pattern row must match exactly one edge, otherwise it is logged and counted.
+  - **Recipe A** (adapted to the temporal test window): alert the top 1% of accounts. A pattern counts as caught if at least 50% of its test-window accounts are alerted.
+  - **Recipe B:** flag the top 0.1% of test edges (`flagged_b01`). A pattern counts as caught if at least one of its test-window edges is flagged. Patterns with no test-window edge are excluded and counted in `n_evaluable`.
+  - Also reported: account precision at 1%. Each recipe is reported with and without the tail.
+- **M6. Contract v2.**
+  - `scores` gets `flagged_b01`; `accounts` gets `alerted_1pct`; the model enum adds `gbt_baseline`.
+  - Single-model `scores` use the seed with the median validation F1, recorded as `score_seed`. `mega_pna_ens` is the mean probability over valid seeds, kept only with at least 2 seeds, has no std, and is reported as its own row.
+  - Accounts and rings come from `metrics.json.default_model`.
+  - The per-run file is named `run_metrics.json`.
+  - `metrics.json` holds per-model `runs` lists, `preliminary`, argmax and tuned F1 (mean and std), the no-tail variants, ring A and B blocks, `tail_cutoff_ts`, and `published` with sources.
+- **M7. Tail.** `tail_cutoff_ts` is 00:00 of the day after the last day of the contiguous main window, computed from the raw CSV and recorded. `in_tail = ts >= tail_cutoff_ts`. Counts of tail rows and positives are logged.
+- **M8. Teammate kernels.**
+  - Each teammate copies a notebook generated per owner and wave. It clones the public GitHub repo at a pinned sha, asserts that sha, asserts 2 GPUs and asserts internet access.
+  - The owner presses Save & Run All, pastes the first log lines after about 15 minutes, and returns the output zip `<owner>_<wave>.zip` through a shared folder agreed in S0.
+  - `ml/post` writes `runs_manifest.json`, which lists missing runs.
+- **M9. Published numbers.** Checked against the research notes: MEGA TMLR (arXiv 2412.00241) Table 2 v2 and Table 16 give MEGA-PNA HI-Small 74.01 ± 1.55 and Multi-PNA (MEGA authors' re-run) 67.35 ± 2.89; AAAI Multi-GNN Table 2 gives Multi-PNA+EU 68.16 ± 2.65. "State of the art" in the UI reads "best GNN in the MEGA paper"; FraudGT reports 76.13 (Multi-FraudGT) and is not reproduced.
+- **M10. Dashboard scope.** It is kept as specified and runs unattended through agent-duo, off the GPU critical path. The start command is `scripts/dev` (backend and frontend). `/api/rings/{id}` caps nodes at 300 and reports that the cap applied.
+- **M11. Fallback.** `gbt_baseline` is in the enum. It is built only if G1 fails.
+- **M12. Invariant tests.** Every validator check already has a mutation test. `ml/post` adds tests for a test-chosen threshold, a shuffled edge_id and label mismatch, and runs the invariants on the smoke kernel's real output.
+- **M13. Artifact size.** Full artifacts are not committed. They are published as a GitHub Release asset, and `scripts/fetch_artifacts` downloads them. The fixtures remain in git.
