@@ -22,18 +22,31 @@ The real model outputs arrive later in the same file format. Build and test ever
 - CORS allows only the frontend dev origin, which is configurable.
 - `app/backend/tests/`: one test per endpoint against the fixtures, plus tests for pagination (no duplicates, no gaps across pages), the 400 and 404 cases, and start-up refusal on a broken artifact directory. Use FastAPI's TestClient.
 - Run with `python -m uvicorn app.backend.main:app --port 8000`.
+- **`/api/rings/{ring_id}` node cap.** It returns at most 300 nodes. When it truncates, it includes `"truncated": true` and `"n_nodes_total"`.
+- **`/api/transactions` filter.** It also accepts `flagged=threshold|b01`.
+- **`/api/accounts` filter.** It also accepts `alerted=true`.
+- **`scripts/dev.mjs`.** Add this cross-platform Node script. It starts the backend on port 8000 and the frontend on port 3000 with `NEXT_PUBLIC_API_BASE` set, and stops both on Ctrl+C. Call it as `node scripts/dev.mjs`. This is the one exception to the rule against touching `scripts/`.
 
 ## Frontend: `app/frontend/`
 
 - Next.js (App Router, TypeScript, strict mode). The API base URL comes from `NEXT_PUBLIC_API_BASE`. Install the current stable Next.js and read its bundled docs in `node_modules/next/dist/docs/` before writing routing or data-fetching code.
 - Scripts: `lint`, `typecheck` (`tsc --noEmit`), `test` (vitest + Testing Library for components with logic: filters, pagination, number formatting), and `build`. Commit `package-lock.json`.
 - Pages:
-  - `/` **Overview.**
-    - A metrics strip per model: test F1 as mean ± std, the seed count and the published F1 beside it.
-    - A model-comparison table: precision, recall, PR-AUC, threshold and its source, F1 without the tail, ring recall A and B.
-    - Counts of flagged transactions and detected rings.
-    - Plain notes on what each number means, including that ring recall A and B use different criteria.
-    - Seed counts always come from the data.
+  - `/` **Overview.** It reads `metrics.json` (schema v2; see `METRICS_KEYS` in `ml/post/contract.py`).
+    - **Metrics strip, one per model.**
+      - The headline is argmax test F1 as mean ± std.
+      - Show `n_seeds` and a "preliminary" badge when `preliminary` is true.
+      - Show the published F1 with its source beside it.
+      - Tuned-threshold F1 is a separate, secondary number. It is never placed next to the published value as if comparable.
+    - **Model-comparison table.**
+      - Columns: precision, recall, PR-AUC, threshold and its source, F1 without the tail, and the per-run list (seed, epochs_run/target_epochs, status).
+      - The ensemble row is labelled "ensemble (mean of N seeds)" and has no ±.
+    - **Ring panel.**
+      - Show recipe A and recipe B, each with and without the tail, as `n_caught / n_evaluable`, with its criterion text and budget.
+      - Show account precision at 1%.
+      - State that A and B use different criteria and are not comparable.
+    - **Counts.** Show flagged transactions (`flagged_b01` and `flagged`) and detected rings.
+    - **Data-driven text.** Name `default_model` as the source for the account and ring views. Seed counts always come from the data.
   - `/alerts`: the flagged-transaction table. Filter by model, minimum probability, payment format and label. Sort by probability or time. Use cursor pagination. A side panel shows transaction detail.
   - `/accounts`: accounts ranked by risk.
   - `/accounts/[acct]`: account detail with its edges table, ring link and a small ego-graph.
