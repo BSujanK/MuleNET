@@ -17,6 +17,7 @@ from .temporal_dataset import TemporalDataset
 
 from MegaGNN.cpp import ports_cpp
 from MegaGNN.graphgym.config import cfg
+from MegaGNN.mulenet import edge_map_frame, split_ids_frame
 
 
 def z_norm(data):
@@ -162,6 +163,12 @@ class AMLDataset(TemporalDataset):
         assert self.name.split('-')[1] in self.dataset_rates
         super().__init__(root, transform, pre_transform)
         self.data_dict = torch.load(self.processed_paths[0])
+
+        # EdgeID of every edge of each split graph. Being an edge attribute, it
+        # is sliced with the edges of every sampled batch.
+        self.edge_id_dict = torch.load(self.processed_paths[6])
+        for split in ['train', 'val', 'test']:
+            self.data_dict[split]['node', 'to', 'node'].edge_id = self.edge_id_dict[split]
         
         if not reverse_mp:
             for split in ['train', 'val', 'test']:
@@ -240,7 +247,7 @@ class AMLDataset(TemporalDataset):
 
     @property
     def processed_file_names(self) -> str:
-        return ['data.pt', 'ports.pt', 'ports_permuted.pt', 'simp_edge_batch.pt', 'simp_edge_batch_with_currency_type.pt', 'currency_type.pt']
+        return ['data.pt', 'ports.pt', 'ports_permuted.pt', 'simp_edge_batch.pt', 'simp_edge_batch_with_currency_type.pt', 'currency_type.pt', 'edge_ids.pt']
 
     def process(self):
 
@@ -252,6 +259,7 @@ class AMLDataset(TemporalDataset):
         
         df_edges = pd.read_csv(transaction_file)
         df_edges = df_edges.sort_values(by='Timestamp')
+        edge_ids = df_edges['EdgeID'].to_numpy()
 
         print(f'Available Edge Features: {df_edges.columns.tolist()}')
 
@@ -338,6 +346,7 @@ class AMLDataset(TemporalDataset):
         self.currency_type_dict = {}
         self.simp_edge_batch_dict = {}
         self.simp_edge_batch_with_edge_type_dict = {}
+        self.edge_id_dict = {}
         self.data_dict = {}
 
         for split in ['train', 'val', 'test']:
@@ -376,6 +385,7 @@ class AMLDataset(TemporalDataset):
             self.simp_edge_batch_dict[split] = masked_simp_edge_batch
             self.simp_edge_batch_with_edge_type_dict[split] = masked_simp_edge_batch_with_edge_type
             self.currency_type_dict[split] = masked_currency_type
+            self.edge_id_dict[split] = torch.from_numpy(edge_ids[e_mask.numpy()])
         
         if self.pre_transform is not None:
             data = self.pre_transform(data)
@@ -386,6 +396,12 @@ class AMLDataset(TemporalDataset):
         torch.save(self.simp_edge_batch_dict, self.processed_paths[3])
         torch.save(self.simp_edge_batch_with_edge_type_dict, self.processed_paths[4])
         torch.save(self.currency_type_dict, self.processed_paths[5])
+        torch.save(self.edge_id_dict, self.processed_paths[6])
+
+        edge_map_frame(edge_ids).to_parquet(osp.join(self.processed_dir, 'edge_map.parquet'), index=False)
+        split_ids_frame(edge_ids, {'train': train_inds.numpy(), 'val': val_inds.numpy(),
+                                   'test': test_inds.numpy()}).to_parquet(
+            osp.join(self.processed_dir, 'split_ids.parquet'), index=False)
 
     def __repr__(self) -> str:
         return f'AML_Dataset(name={self.name})'

@@ -1,9 +1,11 @@
 import logging
+import os
 import time
 from typing import List, Optional, Dict, Any, Union, Tuple
 
 import torch
 import numpy as np
+import yaml
 from torch import nn
 from torch.optim import Optimizer
 from torch.optim.lr_scheduler import _LRScheduler
@@ -24,6 +26,8 @@ from MegaGNN.graphgym.utils.comp_budget import params_count
 
 from MegaGNN.utils import make_wandb_name, cfg_to_dict, flatten_dict
 from MegaGNN.logger import CustomLogger
+from MegaGNN.mulenet import (SPLITS, RunExport, ScoreCollector, config_sha256,
+                             model_name)
 
 from .utils import add_missing_rev_edges
 
@@ -82,12 +86,28 @@ def train_epoch(
     scheduler.step()
 
 
+def batch_edge_ids(batch, model, split):
+    """EdgeIDs of the rows that the edge head scores, in the head's row order.
+
+    Repeats the row selection of HeteroGNNEdgeHead._apply_index. The head scores
+    the sampled edges whose index in the split graph is that of a seed edge of
+    this batch; `input_id` is the position of a seed in the split's seed list.
+    The sampled subgraph is not in seed order, and its edge indices are local
+    to the split graph, so neither says which transaction a row is. The edge_id
+    attribute of the split graph, sliced with the sampled edges, does.
+    """
+    store = batch[cfg.dataset.task_entity]
+    seeds = getattr(model.post_mp, f'{split}_inds')[store.input_id]
+    return store.edge_id[torch.isin(store.e_id, seeds)]
+
+
 @torch.no_grad()
 def eval_epoch(
     logger: CustomLogger,
     loader: DataLoader,
     model: nn.Module, 
-    split: str
+    split: str,
+    collector: Optional[ScoreCollector] = None
     ) -> None:
     """Evaluate the model on a dataset.
     
@@ -95,6 +115,8 @@ def eval_epoch(
         logger: Logger for tracking evaluation statistics
         loader: DataLoader for evaluation data
         model: Neural network model
+        collector: If given, receives the EdgeID, score and label of every
+            scored row
     """
     model.eval()
     time_start = time.time()
@@ -107,6 +129,11 @@ def eval_epoch(
         loss, pred_score = compute_loss(pred, true)
         _true = true.detach().to('cpu', non_blocking=True)
         _pred = pred_score.detach().to('cpu', non_blocking=True)
+
+        if collector is not None:
+            collector.add(batch_edge_ids(batch, model, split).cpu().numpy(),
+                          pred_score.detach().cpu().numpy(),
+                          true.detach().cpu().numpy())
         
         logger.update_stats(true=_true,
                             pred=_pred,
@@ -135,6 +162,29 @@ def setup_wandb(cfg) -> Optional[Any]:
     )
     run.config.update(cfg_to_dict(cfg))
     return run
+
+
+def setup_export(model):
+    """Build the exporter of val/test scores, or fail before training starts."""
+    if cfg.metric_best != 'f1' or cfg.gnn.head != 'hetero_edge':
+        raise ValueError('The score export needs metric_best f1 and the '
+                         'hetero_edge head')
+    gpu_name = (torch.cuda.get_device_name(torch.device(cfg.device))
+                if cfg.device.startswith('cuda') else 'cpu')
+    meta = {
+        'model': model_name(cfg.dataset.name, cfg.gnn.multi_edge_agg,
+                            cfg.gnn.edge_updates),
+        'seed': cfg.seed,
+        'config_sha256': config_sha256(yaml.safe_load(cfg.dump())),
+        'code_version': os.environ.get('MULENET_COMMIT', 'unknown'),
+        'gpu_name': gpu_name,
+        'torch_version': torch.__version__,
+        'target_epochs': cfg.optim.max_epoch,
+    }
+    expected = {split: int(getattr(model.post_mp, f'{split}_inds').numel())
+                for split in SPLITS}
+    return RunExport(os.path.join(cfg.run_dir, 'export'), meta, expected,
+                     cfg.model.thresh, cfg.round)
 
 
 @register_train('custom')
@@ -177,6 +227,7 @@ def custom_train(
     split_names = [ 'val','test']
     full_epoch_times = []
     perf = [[] for _ in range(num_splits)]
+    export = setup_export(model) if cfg.dataset.format == 'AML' else None
 
     # Zero-shot evaluation: Evaluate loaded checkpoint before any training
     if cfg.train.auto_resume and start_epoch > 0:
@@ -215,6 +266,7 @@ def custom_train(
     else:
         end_epoch = cfg.optim.max_epoch
 
+    epochs_done = start_epoch
     for cur_epoch in range(start_epoch, end_epoch):
         start_time = time.perf_counter()
         
@@ -225,9 +277,15 @@ def custom_train(
 
         # Evaluation phase
         if is_eval_epoch(cur_epoch, start_epoch):
+            collectors = {split: ScoreCollector() for split in SPLITS}
             for i in range(1, num_splits):
-                eval_epoch(loggers[i], loaders[i], model, split=split_names[i-1])
+                eval_epoch(loggers[i], loaders[i], model, split=split_names[i-1],
+                           collector=collectors[split_names[i-1]] if export else None)
                 perf[i].append(loggers[i].write_epoch(cur_epoch))
+            if export is not None:
+                export.update(cur_epoch, perf[1][-1], perf[2][-1], collectors,
+                              cur_epoch + 1,
+                              sum(full_epoch_times) + time.perf_counter() - start_time)
         else:
             for i in range(1, num_splits):
                 perf[i].append(perf[i][-1])
@@ -299,6 +357,11 @@ def custom_train(
                     f"val_loss: {perf[1][best_epoch]['loss']:.4f} {best_val}\t"
                     f"test_loss: {perf[2][best_epoch]['loss']:.4f} {best_test}"
                 )
+
+        epochs_done = cur_epoch + 1
+
+    if export is not None:
+        export.write_metrics(epochs_done, sum(full_epoch_times), 'max_epoch')
 
     logging.info(f"Avg time per epoch: {np.mean(full_epoch_times):.2f}s")
     logging.info(f"Total train loop time: {np.sum(full_epoch_times) / 3600:.2f}h")
