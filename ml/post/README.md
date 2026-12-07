@@ -1,0 +1,1 @@
+Post-processing: merges run outputs, picks thresholds on val, builds the seed ensemble, scores accounts, extracts rings and writes artifacts/ and metrics.json. contract.py defines the artifact schemas.
