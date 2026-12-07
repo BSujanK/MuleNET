@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+.next/
+ml/runs/
+artifacts/*.parquet
+!artifacts/fixtures/
+.duo/
+*.ckpt
+.env
+kaggle.json
