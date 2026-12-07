@@ -1,0 +1,65 @@
+{
+  "models": {
+    "multi_pna_eu": {
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "f1_mean": 66.4,
+      "f1_std": 2.9,
+      "pr_auc_mean": 0.62,
+      "precision_mean": 0.71,
+      "recall_mean": 0.63,
+      "threshold": 0.46,
+      "threshold_source": "val",
+      "f1_no_tail": 67.2,
+      "ring_recall_A": null,
+      "ring_recall_B": null
+    },
+    "mega_pna": {
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "f1_mean": 72.8,
+      "f1_std": 1.7,
+      "pr_auc_mean": 0.69,
+      "precision_mean": 0.78,
+      "recall_mean": 0.69,
+      "threshold": 0.51,
+      "threshold_source": "val",
+      "f1_no_tail": 73.5,
+      "ring_recall_A": null,
+      "ring_recall_B": null
+    },
+    "mega_pna_ens": {
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "f1_mean": 74.3,
+      "f1_std": 0.9,
+      "pr_auc_mean": 0.71,
+      "precision_mean": 0.8,
+      "recall_mean": 0.7,
+      "threshold": 0.5,
+      "threshold_source": "val",
+      "f1_no_tail": 75.0,
+      "ring_recall_A": 0.83,
+      "ring_recall_B": 0.67
+    }
+  },
+  "published": {
+    "multi_pna_eu": {
+      "f1_mean": 68.16,
+      "f1_std": 2.65
+    },
+    "mega_pna": {
+      "f1_mean": 74.01,
+      "f1_std": 1.55
+    }
+  }
+}
