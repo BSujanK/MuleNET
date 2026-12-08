@@ -1,0 +1,18 @@
+{
+  "model": "multi_pna_eu",
+  "seed": 18,
+  "config_sha256": "ca78eddf752bb4a5bb2e2031a4b039b6572f6f9d98d4c2c00066a6f89f0b4f72",
+  "code_version": "0b6e243",
+  "best_epoch": 111,
+  "epochs_run": 124,
+  "val_f1": 0.5829,
+  "test_f1": 0.6731,
+  "test_precision": 0.6973,
+  "test_recall": 0.6505,
+  "test_pr_auc": 0.6615,
+  "train_seconds": 37524.35642527001,
+  "gpu_name": "Tesla T4",
+  "torch_version": "2.2.2+cu118",
+  "stopped_reason": "wall_clock",
+  "target_epochs": 250
+}
