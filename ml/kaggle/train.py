@@ -62,7 +62,7 @@ summary["host"] = {"gpus": capture("nvidia-smi --query-gpu=name,memory.total --f
 n_gpus = len([g for g in summary["host"]["gpus"].splitlines() if g.strip()])
 if n_gpus < len({job[2] for job in JOBS}):
     raise SystemExit(f"Need {len({job[2] for job in JOBS})} GPUs, found {n_gpus}: set Accelerator to GPU T4 x2")
-if subprocess.run(["bash", "-lc", "git ls-remote -q https://github.com >/dev/null"]).returncode:
+if subprocess.run(["bash", "-lc", f"git ls-remote -q {REPO} HEAD >/dev/null"]).returncode:
     raise SystemExit("No internet: turn Internet on in the notebook settings")
 save_summary()
 
