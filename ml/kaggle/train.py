@@ -1,6 +1,6 @@
 """Kaggle training kernel for one MuleNet wave (vendored MEGA-GNN with MuleNet patches).
 
-Each job in JOBS trains one (model, seed) on its own GPU until max_epoch or the wall-clock stop,
+Each job in JOBS trains one (model, seed, gpu, target epochs) on its own GPU until max_epoch or the wall-clock stop,
 exporting val/test scores at every new best validation epoch. Teammates edit OWNER and JOBS only.
 Output: /kaggle/working/runs/<cfg>/<seed>/ per job, plus /kaggle/working/wave/summary.json.
 """
@@ -14,9 +14,8 @@ from pathlib import Path
 
 OWNER = "sujanshettigar"
 COMMIT = "__COMMIT__"
-TARGET_EPOCHS = int("__TARGET_EPOCHS__")
 WALL_HOURS = float("__WALL_HOURS__")
-JOBS = [("mega_pna", 18, 0), ("multi_pna_eu", 18, 1)]
+JOBS = [("mega_pna", 18, 0, 210), ("multi_pna_eu", 18, 1, 250)]
 
 REPO = "https://github.com/BSujanK/MuleNET.git"
 CFGS = {"mega_pna": "configs/mulenet/AML-Small-HI-MEGA-PNA.yaml",
@@ -35,7 +34,7 @@ os.environ["PYTHONPATH"] = f"{SRC}/genagg"
 
 WORK.mkdir(parents=True, exist_ok=True)
 LOG = WORK / "setup.log"
-summary = {"owner": OWNER, "target_epochs": TARGET_EPOCHS, "wall_hours": WALL_HOURS, "jobs": JOBS, "steps": {}}
+summary = {"owner": OWNER, "wall_hours": WALL_HOURS, "jobs": JOBS, "steps": {}}
 
 
 def save_summary():
@@ -61,8 +60,8 @@ def capture(cmd):
 summary["host"] = {"gpus": capture("nvidia-smi --query-gpu=name,memory.total --format=csv,noheader"),
                    "cpus": capture("nproc"), "ram": capture("free -g | awk '/Mem/{print $2\" GB\"}'")}
 n_gpus = len([g for g in summary["host"]["gpus"].splitlines() if g.strip()])
-if n_gpus < len({gpu for _, _, gpu in JOBS}):
-    raise SystemExit(f"Need {len({gpu for _, _, gpu in JOBS})} GPUs, found {n_gpus}: set Accelerator to GPU T4 x2")
+if n_gpus < len({job[2] for job in JOBS}):
+    raise SystemExit(f"Need {len({job[2] for job in JOBS})} GPUs, found {n_gpus}: set Accelerator to GPU T4 x2")
 if subprocess.run(["bash", "-lc", "git ls-remote -q https://github.com >/dev/null"]).returncode:
     raise SystemExit("No internet: turn Internet on in the notebook settings")
 save_summary()
@@ -104,16 +103,16 @@ save_summary()
 
 start = time.time()
 procs = []
-for model, seed, gpu in JOBS:
+for model, seed, gpu, epochs in JOBS:
     cmd = (f"MULENET_COMMIT={summary['commit']} {PY} -m MegaGNN.main --cfg {CFGS[model]} --gpu {gpu} "
-           f"dataset.dir {DATA} out_dir {RUNS} seed {seed} optim.max_epoch {TARGET_EPOCHS} "
+           f"dataset.dir {DATA} out_dir {RUNS} seed {seed} optim.max_epoch {epochs} "
            f"train.max_wall_hours {WALL_HOURS}")
-    procs.append(((model, seed, gpu), subprocess.Popen(["bash", "-lc", cmd], cwd=SRC,
+    procs.append(((model, seed), subprocess.Popen(["bash", "-lc", cmd], cwd=SRC,
                                                        stdout=open(WORK / f"{model}_{seed}.log", "w"),
                                                        stderr=subprocess.STDOUT)))
 summary["jobs_started"] = time.strftime("%Y-%m-%d %H:%M:%S")
 save_summary()
-for (model, seed, gpu), proc in procs:
+for (model, seed), proc in procs:
     summary["steps"][f"train_{model}_{seed}"] = {"rc": proc.wait(), "seconds": round(time.time() - start, 1)}
     save_summary()
 
