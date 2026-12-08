@@ -1,16 +1,27 @@
+"use client";
+
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
 import { percent, riskColor, timestamp } from "../lib/format";
+import { HeaderControls, useDashboard } from "./dashboard-shell";
+import { CopyButton } from "./copy-button";
 
 export function PageHeader({ title, children, actions }: { title: ReactNode; children?: ReactNode; actions?: ReactNode }) {
+  const dashboard = useDashboard();
   return (
-    <header className="page-header">
-      <div>
-        <h1>{title}</h1>
-        {children && <p>{children}</p>}
-      </div>
-      {actions}
-    </header>
+    <>
+      <header className="page-header">
+        <div className="page-title">
+          <h1>{title}</h1>
+          {dashboard?.meta ? <p>{dashboard.meta}</p> : children && <p>{children}</p>}
+        </div>
+        {dashboard && <HeaderControls />}
+      </header>
+      {(dashboard?.meta && children || actions) && <div className="page-context">
+        {dashboard?.meta && children && <p>{children}</p>}
+        {actions}
+      </div>}
+    </>
   );
 }
 
@@ -21,6 +32,15 @@ export function Status({
     <div className={`status status-${kind}`} role={kind === "error" ? "alert" : "status"}>
       <span>{children}</span>
       {retry && <button type="button" onClick={retry}>Retry</button>}
+      {kind === "loading" && <SkeletonRows />}
+    </div>
+  );
+}
+
+export function SkeletonRows({ rows = 6 }: { rows?: number }) {
+  return (
+    <div className="skeleton-rows" aria-hidden="true">
+      {Array.from({ length: rows }, (_, index) => <span key={index}><i /><i /><i /></span>)}
     </div>
   );
 }
@@ -52,8 +72,11 @@ export function Label({ value }: { value: number }) {
   return value ? <span className="known">Known laundering</span> : <span className="muted">Legitimate</span>;
 }
 
-export function AccountLink({ id }: { id: string }) {
-  return <Link className="mono" href={`/accounts/${encodeURIComponent(id)}`}>{id}</Link>;
+export function AccountLink({ id, copy = false }: { id: string; copy?: boolean }) {
+  return <>
+    <Link className="mono" href={`/accounts/${encodeURIComponent(id)}`}>{id}</Link>
+    {copy && <CopyButton value={id} kind="account" />}
+  </>;
 }
 
 export function RingLink({ id }: { id: number }) {

@@ -1,22 +1,35 @@
 "use client";
 
-import type { FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { modelName } from "../lib/format";
 
 export function AlertFilters({
-  models, defaultModel, formats, onApply,
+  models, defaultModel, formats, onApply, pending = false, succeeded = true,
 }: {
   models: string[]; defaultModel: string; formats: string[];
   onApply: (filters: Record<string, string>) => void;
+  pending?: boolean;
+  succeeded?: boolean;
 }) {
+  const [submitted, setSubmitted] = useState(false);
+  const phase = !submitted ? "idle" : pending ? "loading" : succeeded ? "done" : "idle";
+
+  useEffect(() => {
+    if (!submitted || pending) return;
+    const timer = setTimeout(() => setSubmitted(false), succeeded ? 680 : 0);
+    return () => clearTimeout(timer);
+  }, [pending, submitted, succeeded]);
+
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (phase === "loading") return;
     const form = new FormData(event.currentTarget);
     const filters: Record<string, string> = {};
     for (const [field, value] of form) {
       if (typeof value !== "string" || value === "") continue;
       filters[field] = field === "min_prob" ? String(Number(value) / 100) : value;
     }
+    setSubmitted(true);
     onApply(filters);
   }
 
@@ -51,7 +64,15 @@ export function AlertFilters({
           <option value="prob">Highest probability</option><option value="ts">Newest first</option>
         </select>
       </label>
-      <button className="primary" type="submit">Apply filters</button>
+      <div className="filter-action">
+        <button className={`primary progress-button progress-${phase}`} type="submit"
+          aria-label="Apply filters" aria-disabled={phase === "loading"}>
+          {phase === "loading" ? <span className="progress-spinner" aria-hidden="true" />
+            : phase === "done" ? <svg aria-hidden="true" viewBox="0 0 16 16"><path className="draw-tick" pathLength="1" d="m3 8 3 3 7-7" /></svg>
+              : "Apply filters"}
+        </button>
+        <span className="sr-only" role="status">{phase === "loading" ? "Applying filters" : phase === "done" ? "Filters applied" : ""}</span>
+      </div>
     </form>
   );
 }

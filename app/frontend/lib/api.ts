@@ -1,5 +1,6 @@
 import type {
-  Account, AccountDetail, Metrics, Page, Ring, RingDetail, ScoredTransaction, TransactionDetail,
+  Account, AccountDetail, Metrics, OverviewPatterns, OverviewSeries, Page, ProbabilityBin, Ring,
+  RingDetail, ScoredTransaction, SearchMatch, TransactionDetail,
 } from "./types";
 
 type Endpoints = {
@@ -8,6 +9,11 @@ type Endpoints = {
   "/transactions": Page<ScoredTransaction>;
   "/accounts": Page<Account>;
   "/rings": Page<Ring>;
+  "/overview/series": OverviewSeries;
+  "/overview/histogram": ProbabilityBin[];
+  "/overview/patterns": OverviewPatterns;
+  "/activity": ScoredTransaction[];
+  "/search": SearchMatch[];
 } & Record<`/transactions/${string}`, TransactionDetail>
   & Record<`/accounts/${string}`, AccountDetail>
   & Record<`/rings/${string}`, RingDetail>;

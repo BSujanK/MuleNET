@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { decimal, modelName, timestamp } from "../lib/format";
+import { decimal } from "../lib/format";
 import { useApi, useCursorList } from "../lib/use-api";
 import { AlertFilters } from "./alert-filters";
+import { CopyButton } from "./copy-button";
 import { Pagination } from "./pagination";
+import { TransactionFacts } from "./transaction-facts";
 import { AccountLink, Label, Risk, Status, Table, TableTimestamp } from "./ui";
 
 function TransactionPanel({ id, close }: { id: number; close: () => void }) {
@@ -20,36 +22,12 @@ function TransactionPanel({ id, close }: { id: number; close: () => void }) {
       onKeyDown={(event) => { if (event.key === "Escape") close(); }}
     >
       <div className="section-heading panel-heading">
-        <h2 ref={heading} tabIndex={-1} id="transaction-heading">Transaction <span className="mono">{id}</span></h2>
+        <h2 ref={heading} tabIndex={-1} id="transaction-heading">Transaction <span className="mono">{id}</span><CopyButton value={id} kind="transaction" /></h2>
         <button type="button" onClick={close}>Close</button>
       </div>
       {!result ? <Status kind="loading">Loading transaction…</Status> : !result.ok ? (
         <Status kind="error" retry={retry}>{result.message}</Status>
-      ) : tx && (
-        <>
-          <dl className="detail-facts">
-            <div><dt>From</dt><dd><AccountLink id={`${tx.from_bank}:${tx.from_acct}`} /></dd></div>
-            <div><dt>To</dt><dd><AccountLink id={`${tx.to_bank}:${tx.to_acct}`} /></dd></div>
-            <div><dt>Time (UTC)</dt><dd className="mono">{timestamp(tx.ts)}</dd></div>
-            <div><dt>Paid</dt><dd><span className="mono">{decimal(tx.amount_paid)}</span> {tx.pay_cur}</dd></div>
-            <div><dt>Received</dt><dd><span className="mono">{decimal(tx.amount_recv)}</span> {tx.recv_cur}</dd></div>
-            <div><dt>Format</dt><dd>{tx.pay_format}</dd></div>
-            <div><dt>Label</dt><dd><Label value={tx.is_laundering} /></dd></div>
-            <div><dt>Test window</dt><dd>{tx.in_tail ? "Tail" : "Before tail cutoff"}</dd></div>
-          </dl>
-          <h3>Model scores</h3>
-          {tx.scores.length ? (
-            <ul className="score-list">
-              {tx.scores.map((score) => (
-                <li key={score.model}>
-                  <div><strong>{modelName(score.model)}</strong><Risk value={score.prob} /></div>
-                  <small>{[score.flagged && "Threshold", score.flagged_b01 && "Top 0.1%"].filter(Boolean).join(" · ") || "Unflagged"}</small>
-                </li>
-              ))}
-            </ul>
-          ) : <Status>No model scores for this transaction.</Status>}
-        </>
-      )}
+      ) : tx && <TransactionFacts transaction={tx} />}
     </aside>
   );
 }
@@ -71,7 +49,8 @@ export function AlertTable({
 
   return (
     <div className="glow-panel light-coral panel">
-      <AlertFilters models={models} defaultModel={defaultModel} formats={formats} onApply={(filters) => {
+      <AlertFilters models={models} defaultModel={defaultModel} formats={formats}
+        pending={!result} succeeded={result?.ok === true} onApply={(filters) => {
         setSelected(null);
         updateFilters(filters);
       }} />

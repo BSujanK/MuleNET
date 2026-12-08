@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ServerError } from "../../../components/server-error";
+import { CopyButton } from "../../../components/copy-button";
 import { TransferGraph } from "../../../components/transfer-graph";
 import { AccountLink, Label, PageHeader, RingLink, Risk, Status, Table, TableTimestamp } from "../../../components/ui";
 import { getApi } from "../../../lib/api";
@@ -19,9 +20,9 @@ export default async function AccountPage({ params }: { params: Promise<{ acct: 
   ]);
   return (
     <>
-      <div className="breadcrumb"><Link href="/accounts">← Accounts</Link></div>
-      <PageHeader title={<>Account <span className="mono">{acct}</span></>}>
-        {result.ok && metrics.ok && <>Risk scored by <strong>{modelName(metrics.data.default_model)}</strong></>}
+      <PageHeader title={<>Account <span className="mono">{acct}</span>{result.ok && <CopyButton value={acct} kind="account" />}</>}>
+        <Link href="/accounts">← Accounts</Link>
+        {result.ok && metrics.ok && <> · Risk scored by <strong>{modelName(metrics.data.default_model)}</strong></>}
       </PageHeader>
       {!result.ok ? (
         result.status === 404 ? <Status>No account matches this ID.</Status> : <ServerError message={result.message} />
@@ -74,10 +75,10 @@ function AccountNetwork({ detail, model }: { detail: AccountDetail; model: strin
               const main = edge.scores.find((score) => score.model === model);
               return (
                 <tr key={edge.edge_id}>
-                  <th scope="row" className="mono">{edge.edge_id}</th>
+                  <th scope="row" className="mono"><Link href={`/transactions/${edge.edge_id}`}>{edge.edge_id}</Link><CopyButton value={edge.edge_id} kind="transaction" /></th>
                   <td><TableTimestamp value={edge.ts} /></td>
-                  <td>{from === detail.account.acct_key ? <span className="mono">{from}</span> : <AccountLink id={from} />}</td>
-                  <td>{to === detail.account.acct_key ? <span className="mono">{to}</span> : <AccountLink id={to} />}</td>
+                  <td>{from === detail.account.acct_key ? <><span className="mono">{from}</span><CopyButton value={from} kind="account" /></> : <AccountLink id={from} copy />}</td>
+                  <td>{to === detail.account.acct_key ? <><span className="mono">{to}</span><CopyButton value={to} kind="account" /></> : <AccountLink id={to} copy />}</td>
                   <td className="numeric nowrap">{decimal(edge.amount_paid)} <span className="unit">{edge.pay_cur}</span></td>
                   <td><Label value={edge.is_laundering} /></td>
                   <td className="numeric">

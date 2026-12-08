@@ -56,6 +56,8 @@ export interface Metrics {
   flags_by_model: Record<string, { flagged: number; flagged_b01: number }>;
   n_detected_rings: number;
   pay_formats: string[];
+  test_start_ts: number | null;
+  test_end_ts: number | null;
 }
 
 export interface Score {
@@ -84,6 +86,32 @@ export interface Transaction {
 
 export type TransactionDetail = Transaction & { scores: Score[] };
 export type ScoredTransaction = Transaction & Score;
+
+export interface OverviewSeries {
+  start_ts: number | null;
+  end_ts: number | null;
+  flagged_amount_usd: number;
+  items: { ts: number; flagged: number; laundering: number }[];
+}
+
+export interface ProbabilityBin {
+  start: number;
+  end: number;
+  count: number;
+}
+
+export interface OverviewPatterns {
+  model: string;
+  ring_count: number;
+  alerted_accounts: number;
+  total_amount_usd: number | null;
+  items: { matched_type: string | null; count: number; total_amount_usd: number | null }[];
+}
+
+export interface SearchMatch {
+  kind: "account" | "transaction";
+  id: string;
+}
 
 export interface Account {
   acct_key: string;

@@ -34,6 +34,93 @@ def test_metrics_preserve_v2_and_supply_artifact_counts(client):
         assert counts == {flag: sum(scores[flag].to_pylist()) for flag in ("flagged", "flagged_b01")}
 
 
+def flagged_test_rows(model):
+    scores = pq.read_table(FIXTURES / "scores.parquet", filters=[
+        ("model", "=", model), ("flagged", "=", True),
+    ]).to_pylist()
+    probabilities = {row["edge_id"]: row["prob"] for row in scores}
+    transfers = pq.read_table(FIXTURES / "transactions.parquet", filters=[("split", "=", "test")]).to_pylist()
+    return transfers, [dict(row, prob=probabilities[row["edge_id"]])
+                       for row in transfers if row["edge_id"] in probabilities]
+
+
+def test_overview_series_covers_test_hours_and_sums_only_usd_paid_flags(client):
+    transfers, flagged = flagged_test_rows("mega_pna")
+    response = client.get("/api/overview/series?model=mega_pna&bucket=hour")
+    assert response.status_code == 200
+    series = response.json()
+    assert series["start_ts"] == min(row["ts"] for row in transfers)
+    assert series["end_ts"] == max(row["ts"] for row in transfers)
+    assert series["flagged_amount_usd"] == pytest.approx(sum(
+        row["amount_paid"] for row in flagged if row["pay_cur"] == "US Dollar"
+    ))
+    assert [row["ts"] for row in series["items"]] == list(range(
+        series["start_ts"] // 3600 * 3600, (series["end_ts"] // 3600 + 1) * 3600, 3600,
+    ))
+    for bucket in series["items"]:
+        start = bucket["ts"]
+        assert bucket["flagged"] == sum(start <= row["ts"] < start + 3600 for row in flagged)
+        assert bucket["laundering"] == sum(start <= row["ts"] < start + 3600 and row["is_laundering"]
+                                           for row in transfers)
+    assert client.get("/api/overview/series?bucket=day").status_code == 400
+
+
+def test_overview_histogram_counts_each_flag_once_in_its_probability_bin(client):
+    _, flagged = flagged_test_rows("multi_pna_eu")
+    response = client.get("/api/overview/histogram?model=multi_pna_eu&bins=8")
+    assert response.status_code == 200
+    bins = response.json()
+    assert len(bins) == 8 and bins[-1]["end"] == 1
+    assert sum(group["count"] for group in bins) == len(flagged)
+    for group in bins:
+        assert group["count"] == sum(group["start"] <= row["prob"] < group["end"]
+                                     or row["prob"] == group["end"] == 1 for row in flagged)
+    assert client.get("/api/overview/histogram?bins=0").status_code == 400
+
+
+def test_overview_patterns_group_the_default_model_artifact(client):
+    response = client.get("/api/overview/patterns?model=mega_pna")
+    assert response.status_code == 200
+    patterns = response.json()
+    rings = pq.read_table(FIXTURES / "rings.parquet").to_pylist()
+    assert patterns["model"] == client.get("/api/metrics").json()["default_model"]
+    assert patterns["ring_count"] == len(rings)
+    assert patterns["alerted_accounts"] == sum(pq.read_table(
+        FIXTURES / "accounts.parquet", columns=["alerted_1pct"],
+    )["alerted_1pct"].to_pylist())
+    assert patterns["total_amount_usd"] == pytest.approx(sum(row["total_amount_usd"] or 0 for row in rings))
+    for group in patterns["items"]:
+        members = [row for row in rings if row["matched_type"] == group["matched_type"]]
+        amounts = [row["total_amount_usd"] for row in members if row["total_amount_usd"] is not None]
+        assert group["count"] == len(members)
+        assert group["total_amount_usd"] == (pytest.approx(sum(amounts)) if amounts else None)
+    assert client.get("/api/overview/patterns?model=absent").status_code == 400
+
+
+def test_activity_returns_latest_flagged_test_transfers_for_requested_model(client):
+    _, flagged = flagged_test_rows("multi_pna_eu")
+    response = client.get("/api/activity?model=multi_pna_eu&limit=7")
+    assert response.status_code == 200
+    rows = response.json()
+    expected = sorted(flagged, key=lambda row: (-row["ts"], row["edge_id"]))[:7]
+    assert [row["edge_id"] for row in rows] == [row["edge_id"] for row in expected]
+    assert all(row["split"] == "test" and row["model"] == "multi_pna_eu" and row["flagged"] for row in rows)
+    assert client.get("/api/activity?limit=501").status_code == 400
+
+
+def test_search_returns_account_prefixes_and_exact_transaction_ids(client):
+    accounts = pq.read_table(FIXTURES / "accounts.parquet", columns=["acct_key"])["acct_key"].to_pylist()
+    prefix = accounts[0].split(":")[0] + ":"
+    response = client.get("/api/search", params={"q": prefix})
+    assert response.status_code == 200
+    assert response.json() == [{"kind": "account", "id": key}
+                               for key in sorted(key for key in accounts if key.startswith(prefix))[:8]]
+    assert client.get("/api/search?q=2400").json()[0] == {"kind": "transaction", "id": "2400"}
+    assert client.get("/api/search?q=02400").json() == []
+    assert client.get("/api/search?q=missing%25").json() == []
+    assert client.get("/api/search?q=").status_code == 400
+
+
 @pytest.mark.parametrize("flagged,column", [("threshold", "flagged"), ("b01", "flagged_b01")])
 def test_transactions_support_both_flag_budgets(client, flagged, column):
     response = client.get("/api/transactions", params={"model": "mega_pna", "flagged": flagged})

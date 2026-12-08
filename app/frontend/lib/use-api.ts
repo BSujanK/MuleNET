@@ -36,6 +36,8 @@ export function useCursorList<T extends "/transactions" | "/accounts" | "/rings"
     ...resource,
     filters,
     updateFilters(nextFilters: Record<string, string>) {
+      const nextQuery = new URLSearchParams({ ...nextFilters, limit: "20" });
+      if (nextQuery.toString() === query.toString()) resource.retry();
       setCursors([]);
       setFilters(nextFilters);
     },
