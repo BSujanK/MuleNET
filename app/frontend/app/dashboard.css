@@ -534,3 +534,37 @@ button.copy-button {
 }
 .series-tip time { display: block; color: var(--ink); font-weight: 600; }
 .series-tip b { color: var(--ink); font-weight: 600; }
+
+/* Fill the window: the frame uses the full width and the two rows share the height left under the header.
+   The reference sizes (235 px and 300 px rows) stay as minimums, so short windows scroll instead of cramping. */
+@media (min-width: 900px) {
+  .shell {
+    --edge-space: clamp(20px, 1.8vw, 36px);
+    width: min(1880px, calc(100% - 2 * var(--edge-space)));
+    grid-template-columns: clamp(130px, 9vw, 176px) minmax(0, 1fr);
+    padding: var(--edge-space) 0;
+  }
+  :root {
+    --overview-fill: calc(100dvh / var(--z, 1) - 2 * clamp(20px, 1.8vw, 36px) - 64px - var(--gutter));
+    --overview-top: max(235px, calc(var(--overview-fill) * .44));
+    --overview-bottom: max(300px, calc(var(--overview-fill) * .56));
+  }
+  .rail { min-height: calc(59px + var(--overview-top) + var(--overview-bottom) + var(--gutter)); }
+  .transfer-series { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .series-frame { flex: 1; min-height: 88px; }
+  .series-plot { height: 100%; }
+  .ring-gauge { width: min(100%, calc(var(--overview-top) * .78)); }
+  .histogram { max-height: none; }
+  .pattern-rows { gap: clamp(8px, calc(var(--overview-bottom) * .035), 18px); }
+  .activity-panel {
+    --activity-space: calc(var(--overview-top) + var(--overview-bottom) + var(--gutter) - 2 * var(--panel-padding) - 31px);
+    --activity-height: clamp(46px, calc((var(--activity-space) - 7 * 16px) / 8), 60px);
+    --activity-gap: calc((var(--activity-space) - 8 * var(--activity-height)) / 7);
+  }
+}
+/* On large screens the whole interface scales up instead of spreading small text over big panels. */
+@media (min-width: 1760px) and (min-height: 900px) { :root { --z: 1.2; } }
+@media (min-width: 2200px) and (min-height: 1150px) { :root { --z: 1.5; } }
+@media (min-width: 900px) {
+  .shell { zoom: var(--z, 1); }
+}
