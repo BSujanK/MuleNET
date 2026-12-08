@@ -171,6 +171,12 @@ def test_threshold_is_chosen_from_validation(corpus):
     assert models["mega_pna"]["threshold_source"] == "val"
 
 
+def test_near_tie_f1_difference_is_accepted(corpus):
+    paths, _ = corpus
+    _write_metrics(paths["runs"] / "mega_pna_0" / "export", "mega_pna", 0, 0., test_f1=2 / 3 + 5e-4)
+    _assert_success(_cli(paths))
+
+
 @pytest.mark.parametrize(("mutation", "message"), [
     ("label", "label mismatch"),
     ("f1", "test_f1 mismatch"),
