@@ -73,8 +73,8 @@ export function DashboardShell({ children, metrics, start, end }: {
               <div className="rail-footer">
                 <span>Default model</span><strong>{modelName(defaultModel)}</strong>
                 {runs && runs.length > 0 ? <>
-                  <progress aria-label="Complete seeds" max={runs.length} value={complete} />
                   <span>{count(complete)} of {count(runs.length)} seeds complete</span>
+                  <progress aria-label="Complete seeds" max={runs.length} value={complete} />
                 </> : <span>No runs recorded</span>}
               </div>
             )}
@@ -189,7 +189,7 @@ function DashboardSearch() {
     >
       <svg aria-hidden="true" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4" /><path d="m10 10 3 3" /></svg>
       <input ref={input} value={query} type="search" maxLength={128} autoComplete="off"
-        aria-label="Search accounts or transactions" placeholder="Search accounts, transfers…"
+        aria-label="Search accounts or transactions" placeholder="Search accounts or IDs…"
         onFocus={() => setOpen(true)} onChange={(event) => { setOpen(true); setQuery(event.target.value); }} />
       {open && term && <div className="search-results" key={term}>
         <div role="status" className={result && !matches.length ? "search-hint" : "sr-only"}>

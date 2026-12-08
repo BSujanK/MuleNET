@@ -13,6 +13,7 @@ const compactDollars = new Intl.NumberFormat("en-US", {
   style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 2,
 });
 const wholePercent = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 0 }).format;
+const wholeCount = (value: number) => count(Math.round(value));
 const axisDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const axisTime = new Intl.DateTimeFormat("en-US", { hour: "2-digit", hourCycle: "h23", timeZone: "UTC" });
 const usd = (value: number) => dollars.format(value);
@@ -29,9 +30,13 @@ function AnimatedValue({ value, format, duration = 700, delay = 0 }: {
   const previous = transition.from === null ? "" : format(transition.from);
 
   useEffect(() => {
-    if (transition.from !== null || matchMedia(motionQuery).matches) return;
+    if (transition.from !== null) return;
     const node = counter.current;
     if (!node) return;
+    if (matchMedia(motionQuery).matches) {
+      node.textContent = format(value);
+      return;
+    }
     let frame: number;
     const starts = performance.now() + delay;
     function render(time: number) {
@@ -102,14 +107,15 @@ function TransferSeries({ data }: { data: OverviewSeries }) {
           </linearGradient>
         </defs>
         <path className="series-area" d={`${path} L ${lastX} ${chartHeight} L 7 ${chartHeight} Z`} fill="url(#series-gradient)" />
-        <path className="series-line series-secondary" d={linePath(points("laundering"))} pathLength="1" vectorEffect="non-scaling-stroke" />
-        <path className="series-line series-primary" d={path} pathLength="1" vectorEffect="non-scaling-stroke" />
+        <path className="series-line series-secondary" d={linePath(points("laundering"))} pathLength="1" />
+        <path className="series-line series-primary" d={path} pathLength="1" />
         <g className="series-end">
           <circle className="series-halo" cx={lastX} cy={lastY} r="6" />
           <circle cx={lastX} cy={lastY} r="3.2" fill="white" />
         </g>
       </svg>
-      <figcaption className="series-axis" aria-label="Time in UTC">
+      <figcaption className="series-axis">
+        <span className="sr-only">Time in UTC</span>
         {ticks.map(({ ts }) => {
           const date = new Date(ts * 1000);
           return <time key={ts} dateTime={date.toISOString()} title={`${timestamp(ts)} UTC`}>
@@ -149,15 +155,16 @@ function RingGauge({ metrics }: { metrics: Metrics }) {
 
 function Histogram({ bins }: { bins: ProbabilityBin[] }) {
   const max = Math.max(1, ...bins.map((bin) => bin.count));
-  const label = (value: number) => `${Number((value * 100).toFixed(2))}%`;
+  const probability = (value: number) => `${Number((value * 100).toFixed(2))}%`;
   return (
     <ul className="histogram" aria-label="Flagged transfers by probability">
       {bins.map((bin, index) => {
-        const range = `${label(bin.start)} to ${label(bin.end)}: ${count(bin.count)} flagged transfers`;
+        const range = `${probability(bin.start)} to ${probability(bin.end)}: ${count(bin.count)} flagged transfers`;
         return (
           <li key={bin.start} aria-label={range} title={range}
             style={{ "--fill": bin.count / max, "--i": index } as CSSProperties}>
-            <span className="histogram-track"><i /></span><span className="histogram-label">{label(bin.start)}</span>
+            <span className="histogram-track"><i /></span>
+            <span className="histogram-label" aria-hidden="true">{bin.start.toFixed(2)}</span>
           </li>
         );
       })}
@@ -196,6 +203,10 @@ const transferCurrency: Record<string, string> = {
   "Saudi Riyal": "SAR", Yuan: "CNY", Ruble: "RUB", "Brazil Real": "BRL", "Shekel": "ILS",
 };
 
+function shortAccount(bank: string, account: string) {
+  return account.length > 5 ? `${bank}:…${account.slice(-5)}` : `${bank}:${account}`;
+}
+
 function TransferRow({ row, end, exiting = false }: { row: ScoredTransaction; end: number; exiting?: boolean }) {
   const from = `${row.from_bank}:${row.from_acct}`;
   const to = `${row.to_bank}:${row.to_acct}`;
@@ -204,16 +215,16 @@ function TransferRow({ row, end, exiting = false }: { row: ScoredTransaction; en
     style: "currency", currency, maximumFractionDigits: 0,
   }).format(row.amount_paid) : `${count(Math.round(row.amount_paid))} ${row.pay_cur}`;
   const time = relativeTime(Math.max(0, end - row.ts));
+  const summary = `${from} → ${to} · ${row.pay_format} · ${time} · ${row.is_laundering ? "Known laundering" : `${amount} paid`}`;
   const content = <>
     <span className="avatar" aria-hidden="true">{row.from_acct.slice(0, 2).toUpperCase()}</span>
-    <span className="activity-copy">
-      <strong>{from}</strong><small>→ {to} · {row.pay_format} · {time}</small>
-    </span>
+    <strong className="activity-from">{shortAccount(row.from_bank, row.from_acct)}</strong>
     <span className={row.is_laundering ? "activity-known" : "activity-amount"}>{row.is_laundering ? "Known" : amount}</span>
+    <small className="activity-copy">→ {shortAccount(row.to_bank, row.to_acct)} · {row.pay_format} · {time}</small>
   </>;
   return exiting ? <div className="activity-row activity-exit" aria-hidden="true">{content}</div> : (
     <li>
-      <Link className="activity-row" href={`/transactions/${row.edge_id}`} title={`${from} → ${to} · ${row.pay_format} · ${time} · ${amount} paid`}>
+      <Link className="activity-row" href={`/transactions/${row.edge_id}`} title={summary}>
         {content}
       </Link>
     </li>
@@ -329,7 +340,7 @@ export function OverviewPanels({ metrics, initial }: { metrics: Metrics; initial
         <ActivityReplay key={loaded.model} rows={activity} end={series.end_ts ?? 0} loading={loading} />
         <section className="glow-panel light-ember overview-panel alerted-panel">
           <h2>Alerted accounts</h2>
-          <div className="overview-number"><AnimatedValue value={patterns.alerted_accounts} format={count} delay={180} /></div>
+          <div className="overview-number"><AnimatedValue value={patterns.alerted_accounts} format={wholeCount} delay={180} /></div>
           <p className="overview-meta" title={artifactModel}>top 1% by risk</p>
           <Histogram key={loaded.model} bins={histogram} />
         </section>
@@ -337,7 +348,7 @@ export function OverviewPanels({ metrics, initial }: { metrics: Metrics; initial
           <div className="patterns-heading">
             <div>
               <h2>Detected rings</h2>
-              <div className="overview-number"><AnimatedValue value={patterns.ring_count} format={count} delay={240} /></div>
+              <div className="overview-number"><AnimatedValue value={patterns.ring_count} format={wholeCount} delay={240} /></div>
               <p className="overview-meta" title={artifactModel}>across {count(groupCount)} pattern {groupCount === 1 ? "type" : "types"}</p>
             </div>
             <div className="rings-amount">
@@ -347,9 +358,12 @@ export function OverviewPanels({ metrics, initial }: { metrics: Metrics; initial
               </strong>
             </div>
           </div>
-          <PatternRows data={patterns} />
+          <PatternRows key={loaded.model} data={patterns} />
         </section>
       </div>
+      {!loading && loaded.model !== patterns.model && (
+        <p className="overview-model-note">Account and ring metrics use the default model, {artifactModel}.</p>
+      )}
       {loading && <div className="overview-skeleton" role="status">
         <span className="sr-only">Loading {modelName(model)} Overview…</span>
         <div className="overview-grid" aria-hidden="true">

@@ -90,7 +90,7 @@ strong { font-weight: 600; }
     radial-gradient(75% 58% at 50% 38%, rgb(5 5 5 / 96%) 0%, rgb(5 5 5 / 60%) 60%, transparent 85%),
     radial-gradient(80% 96px at -6% calc(100% - 18px), rgb(var(--edge) / calc(0.32 * var(--lit))), transparent 60%),
     radial-gradient(80% 96px at 106% calc(100% - 18px), rgb(var(--edge) / calc(0.32 * var(--lit))), transparent 60%),
-    radial-gradient(118% 100px at 50% calc(100% + 37px), rgb(var(--hot) / calc(0.9 * var(--lit))) 0%, rgb(var(--edge) / calc(0.82 * var(--lit))) 24%, rgb(var(--deep) / calc(0.5 * var(--lit))) 44%, transparent 76%),
+    radial-gradient(118% var(--glow-depth, 100px) at 50% calc(100% + 34px), rgb(var(--hot) / calc(0.9 * var(--lit))) 0%, rgb(var(--edge) / calc(0.62 * var(--lit))) 24%, rgb(var(--deep) / calc(0.5 * var(--lit))) 44%, transparent 76%),
     var(--surface);
   box-shadow: 0 16px 27px -22px rgb(var(--edge) / calc(0.84 * var(--lit)));
 }
@@ -111,8 +111,8 @@ strong { font-weight: 600; }
 }
 
 .glow-panel::after {
-  padding: 1.5px;
-  background: linear-gradient(180deg, rgb(255 255 255 / 24%), rgb(var(--edge) / 13%) 42%, rgb(var(--hot) / calc(0.95 * var(--lit))));
+  padding: 1px;
+  background: linear-gradient(180deg, rgb(255 255 255 / 18%), rgb(var(--edge) / 10%) 42%, rgb(var(--hot) / calc(0.5 * var(--lit))));
   mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   mask-composite: exclude;
 }

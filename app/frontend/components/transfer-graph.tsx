@@ -35,6 +35,7 @@ export function TransferGraph({
     if (!element || !nodes.length) return;
     let graph: Core | undefined;
     let observer: ResizeObserver | undefined;
+    let frame = 0;
     try {
       graph = cytoscape({
         container: element,
@@ -84,16 +85,21 @@ export function TransferGraph({
       core.current = graph;
       graph.fit(undefined, 38);
       if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        graph.nodes().forEach((node) => {
-          const width = node.width();
-          const height = node.height();
-          node.style({ opacity: 0, width: width * .72, height: height * .72 });
-          node.animate({ style: { opacity: 1, width, height } }, {
-            duration: 500,
-            easing: "ease-out",
-            complete: () => { node.removeStyle("opacity width height"); },
+        const cy = graph;
+        const sizes = cy.nodes().map((node) => ({ node, size: node.width() }));
+        const start = performance.now();
+        const reveal = (time: number) => {
+          const progress = 1 - (1 - Math.min(1, (time - start) / 500)) ** 4;
+          const scale = .72 + .28 * progress;
+          cy.batch(() => {
+            for (const { node, size } of sizes) {
+              if (progress === 1) node.removeStyle("opacity width height");
+              else node.style({ opacity: progress, width: size * scale, height: size * scale });
+            }
           });
-        });
+          if (progress < 1) frame = requestAnimationFrame(reveal);
+        };
+        reveal(start);
       }
       void document.fonts.ready.then(() => {
         if (!graph?.destroyed()) graph?.forceRender();
@@ -135,12 +141,14 @@ export function TransferGraph({
       });
       observer.observe(element);
     } catch {
+      cancelAnimationFrame(frame);
       graph?.destroy();
       core.current = null;
       queueMicrotask(() => setError(true));
     }
 
     return () => {
+      cancelAnimationFrame(frame);
       observer?.disconnect();
       graph?.destroy();
       core.current = null;
