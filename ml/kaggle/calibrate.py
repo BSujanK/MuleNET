@@ -17,6 +17,7 @@ VENV = Path("/tmp/venv")
 PY = VENV / "bin" / "python"
 DATA = Path("/tmp/data")
 PYG_WHEELS = "https://data.pyg.org/whl/torch-2.2.0+cu118.html"
+os.environ["PYTHONPATH"] = f"{SRC}/genagg"
 
 WORK.mkdir(parents=True, exist_ok=True)
 LOG = WORK / "calib.log"
@@ -73,7 +74,7 @@ ok = ok and sh("pyg", f"{uvpip} torch_geometric==2.5.3 pyg_lib torch_scatter tor
 ok = ok and sh("deps", f"{uvpip} 'numpy<2' pandas==2.0.3 scikit-learn==1.3.0 scipy datatable yacs munch "
                        "tabulate tqdm wandb tensorboardX torchmetrics networkx matplotlib seaborn ogb pybind11 "
                        "pyyaml setuptools pyarrow")
-ok = ok and sh("genagg", f"{uvpip} -e {SRC}/genagg")
+ok = ok and sh("genagg", f"{uvpip} {SRC}/genagg")
 ok = ok and sh("ports_cpp", f"{PY} setup.py build_ext --inplace", cwd=SRC / "MegaGNN" / "cpp")
 ok = ok and sh("import", f"{PY} -c 'import torch, torch_geometric, MegaGNN; "
                          "print(torch.__version__, torch.version.cuda, torch.cuda.is_available(), "
