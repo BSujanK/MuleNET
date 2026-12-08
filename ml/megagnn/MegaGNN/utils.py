@@ -1,4 +1,4 @@
-import os, logging
+import glob, os, logging
 from typing import List
 
 import torch
@@ -9,6 +9,7 @@ from torch_geometric.utils import scatter
 from yacs.config import CfgNode
 
 from MegaGNN.graphgym.config import (cfg, makedirs_rm_exist)
+from MegaGNN.mulenet import copy_run_dir
 from MegaGNN.graphgym.optimizer import OptimizerConfig
 from MegaGNN.optimizer.extra_optimizers import ExtendedSchedulerConfig
 
@@ -55,8 +56,16 @@ def custom_set_run_dir(cfg, run_id):
     """
     cfg.run_dir = os.path.join(cfg.out_dir, str(run_id))
     # Make output directory
+    if cfg.train.resume_from:
+        cfg.train.auto_resume = True
     if cfg.train.auto_resume:
-        os.makedirs(cfg.run_dir, exist_ok=True)
+        # A run_dir that already has checkpoints is a restart of this session
+        # and is newer than the copy.
+        if cfg.train.resume_from and not glob.glob(
+                os.path.join(cfg.run_dir, 'ckpt', '*.ckpt')):
+            copy_run_dir(cfg.train.resume_from, cfg.run_dir)
+        else:
+            os.makedirs(cfg.run_dir, exist_ok=True)
     else:
         makedirs_rm_exist(cfg.run_dir)
 

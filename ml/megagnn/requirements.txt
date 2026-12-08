@@ -7,3 +7,6 @@ torch_spline_conv
 
 # Required to build the ports_cpp extension (MegaGNN/cpp)
 pybind11
+
+# Required for the MuleNet Parquet exports and compatible with NumPy 1.x.
+pyarrow==18.1.0

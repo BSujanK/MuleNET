@@ -1,3 +1,4 @@
+import copy
 import logging
 import os
 import time
@@ -15,6 +16,8 @@ from torch_geometric.nn import summary
 from MegaGNN.graphgym.checkpoint import (
     clean_ckpt,
     load_ckpt,
+    restore_rng_state,
+    rng_state,
     save_ckpt,
 )
 
@@ -27,7 +30,7 @@ from MegaGNN.graphgym.utils.comp_budget import params_count
 from MegaGNN.utils import make_wandb_name, cfg_to_dict, flatten_dict
 from MegaGNN.logger import CustomLogger
 from MegaGNN.mulenet import (SPLITS, RunExport, ScoreCollector, config_sha256,
-                             model_name)
+                             model_name, read_run_metrics, should_stop)
 
 from .utils import add_missing_rev_edges
 
@@ -101,6 +104,34 @@ def batch_edge_ids(batch, model, split):
     return store.edge_id[torch.isin(store.e_id, seeds)]
 
 
+def missing_seed_batch(batch, graph, split_inds):
+    """Build an export-only batch for seeds omitted by neighbor sampling."""
+    task = cfg.dataset.task_entity
+    store = batch[task]
+    seeds = split_inds[store.input_id]
+    missing = ~torch.isin(seeds, store.e_id)
+    if not missing.any():
+        return None
+
+    extra = copy.copy(batch)
+    target = extra[task]
+    target.input_id = store.input_id[missing]
+    e_ids = seeds[missing]
+    endpoints = store.edge_label_index[:, missing]
+    target.edge_index = torch.cat((store.edge_index, endpoints), dim=1)
+    target.e_id = torch.cat((store.e_id, e_ids))
+    for name in ('edge_id', 'y', 'edge_attr', 'simp_edge_batch', 'currency_type'):
+        if name in store:
+            target[name] = torch.cat((store[name], graph[task][name][e_ids]))
+    return extra
+
+
+def collect_scores(collector, batch, model, split, pred_score, true):
+    prob = pred_score.exp()[:, 1] if pred_score.ndim == 2 else pred_score
+    collector.add(batch_edge_ids(batch, model, split).cpu().numpy(),
+                  prob.detach().cpu().numpy(), true.detach().cpu().numpy())
+
+
 @torch.no_grad()
 def eval_epoch(
     logger: CustomLogger,
@@ -120,9 +151,13 @@ def eval_epoch(
     """
     model.eval()
     time_start = time.time()
+    if collector is not None:
+        split_inds = getattr(model.post_mp, f'{split}_inds').cpu()
+        graph = loader.loader.data
     
     for batch in loader:
         batch.split = split
+        extra = missing_seed_batch(batch, graph, split_inds) if collector is not None else None
         batch.to(torch.device(cfg.device))
         pred, true = model(batch)
 
@@ -131,15 +166,20 @@ def eval_epoch(
         _pred = pred_score.detach().to('cpu', non_blocking=True)
 
         if collector is not None:
-            collector.add(batch_edge_ids(batch, model, split).cpu().numpy(),
-                          pred_score.detach().cpu().numpy(),
-                          true.detach().cpu().numpy())
+            collect_scores(collector, batch, model, split, pred_score, true)
         
         logger.update_stats(true=_true,
                             pred=_pred,
                             loss=loss.detach().cpu().item(),
                             lr=0, time_used=time.time() - time_start,
                             params=cfg.params, index=None)
+        if extra is not None:
+            # Keep the original sampled predictions and metric input intact.
+            del batch
+            extra.to(torch.device(cfg.device))
+            pred, true = model(extra)
+            _, pred_score = compute_loss(pred, true)
+            collect_scores(collector, extra, model, split, pred_score, true)
         time_start = time.time()
 
 
@@ -164,16 +204,15 @@ def setup_wandb(cfg) -> Optional[Any]:
     return run
 
 
-def setup_export(model):
+def setup_export(model, loaders, best):
     """Build the exporter of val/test scores, or fail before training starts."""
-    if cfg.metric_best != 'f1' or cfg.gnn.head != 'hetero_edge':
-        raise ValueError('The score export needs metric_best f1 and the '
-                         'hetero_edge head')
+    if cfg.metric_best != 'f1' or cfg.metric_agg != 'argmax' or cfg.gnn.head != 'hetero_edge':
+        raise ValueError('The score export needs metric_best f1, metric_agg argmax '
+                         'and the hetero_edge head')
     gpu_name = (torch.cuda.get_device_name(torch.device(cfg.device))
                 if cfg.device.startswith('cuda') else 'cpu')
     meta = {
-        'model': model_name(cfg.dataset.name, cfg.gnn.multi_edge_agg,
-                            cfg.gnn.edge_updates),
+        'model': model_name(cfg.gnn.multi_edge_agg),
         'seed': cfg.seed,
         'config_sha256': config_sha256(yaml.safe_load(cfg.dump())),
         'code_version': os.environ.get('MULENET_COMMIT', 'unknown'),
@@ -181,10 +220,12 @@ def setup_export(model):
         'torch_version': torch.__version__,
         'target_epochs': cfg.optim.max_epoch,
     }
-    expected = {split: int(getattr(model.post_mp, f'{split}_inds').numel())
-                for split in SPLITS}
+    task = cfg.dataset.task_entity
+    expected = {split: np.sort(loader.loader.data[task].edge_id[
+                    getattr(model.post_mp, f'{split}_inds').cpu()].numpy())
+                for split, loader in zip(SPLITS, loaders[1:])}
     return RunExport(os.path.join(cfg.run_dir, 'export'), meta, expected,
-                     cfg.model.thresh, cfg.round)
+                     cfg.model.thresh, cfg.round, best=best)
 
 
 @register_train('custom')
@@ -193,7 +234,8 @@ def custom_train(
     loaders: List[DataLoader],
     model: nn.Module,
     optimizer: Optimizer,
-    scheduler: _LRScheduler
+    scheduler: _LRScheduler,
+    wall_start: Optional[float] = None,
 ) -> None:
     """
     Customized training pipeline.
@@ -212,10 +254,19 @@ def custom_train(
         - Configurable evaluation and checkpointing frequencies
         - Support for best model checkpointing
     """
-    start_epoch = 0
+    if wall_start is None:
+        wall_start = time.perf_counter()
+    start_epoch, state = 0, {}
+    export_run = cfg.dataset.format == 'AML' and cfg.dataset.name == 'Small-HI'
+    resumable = export_run or cfg.train.max_wall_hours > 0 or bool(cfg.train.resume_from)
     if cfg.train.auto_resume:
-        # We do finetuning here so optimizer and scheduler are not needed to be loaded.
-        start_epoch = load_ckpt(model, epoch=cfg.train.epoch_resume)
+        if resumable:
+            start_epoch = load_ckpt(model, optimizer, scheduler, cfg.train.epoch_resume, state)
+            if cfg.train.resume_from and not start_epoch:
+                raise FileNotFoundError('no checkpoint found in train.resume_from')
+        else:
+            # The upstream auto_resume path is also used for fine-tuning.
+            start_epoch = load_ckpt(model, epoch=cfg.train.epoch_resume)
     if start_epoch == cfg.optim.max_epoch:
         logging.info('Checkpoint found, Task already done')
     else:
@@ -226,11 +277,23 @@ def custom_train(
     num_splits = len(loggers)
     split_names = [ 'val','test']
     full_epoch_times = []
-    perf = [[] for _ in range(num_splits)]
-    export = setup_export(model) if cfg.dataset.format == 'AML' else None
+    perf = state.get('perf', [[] for _ in range(num_splits)])
+    prior_seconds = state.get('train_seconds', 0.0)
+    export = None
+    if export_run:
+        best = state.get('best')
+        if start_epoch:
+            prior_export = read_run_metrics(os.path.join(cfg.run_dir, 'export'))
+            # Older checkpoints may have no extra state. An interrupted run
+            # can also have published a best score after its last checkpoint.
+            if prior_export is not None and (best is None or prior_export['val_f1'] > best['val_f1']):
+                best = {key: prior_export[key] for key in
+                        ('val_f1', 'test_f1', 'test_precision', 'test_recall', 'test_pr_auc')}
+                best['epoch'] = prior_export['best_epoch']
+        export = setup_export(model, loaders, best)
 
     # Zero-shot evaluation: Evaluate loaded checkpoint before any training
-    if cfg.train.auto_resume and start_epoch > 0:
+    if cfg.train.auto_resume and start_epoch > 0 and not resumable:
         logging.info('='*80)
         logging.info('ZERO-SHOT EVALUATION: Testing loaded checkpoint before training')
         logging.info('='*80)
@@ -252,7 +315,12 @@ def custom_train(
         run.watch(model, log="all", log_freq=1)
 
     # Print model summary
-    logging.info(get_model_summary(model, loaders))
+    if 'rng' in state:
+        # Summarizing consumes a training batch. Continuation skips that
+        # extra forward and restores the checkpoint's process RNG streams.
+        restore_rng_state(state['rng'])
+    else:
+        logging.info(get_model_summary(model, loaders))
 
     # # Training setup
     # num_splits = len(loggers)
@@ -261,12 +329,14 @@ def custom_train(
     # perf = [[] for _ in range(num_splits)]
 
     # Main training loop
-    if cfg.train.auto_resume:
+    if cfg.train.auto_resume and not resumable:
         end_epoch = start_epoch + cfg.optim.max_epoch
     else:
         end_epoch = cfg.optim.max_epoch
 
     epochs_done = start_epoch
+    stopped_reason = 'max_epoch'
+    eval_start = 0 if resumable and perf[1] else start_epoch
     for cur_epoch in range(start_epoch, end_epoch):
         start_time = time.perf_counter()
         
@@ -276,7 +346,8 @@ def custom_train(
         perf[0].append(loggers[0].write_epoch(cur_epoch))
 
         # Evaluation phase
-        if is_eval_epoch(cur_epoch, start_epoch):
+        evaluate = is_eval_epoch(cur_epoch, eval_start)
+        if evaluate:
             collectors = {split: ScoreCollector() for split in SPLITS}
             for i in range(1, num_splits):
                 eval_epoch(loggers[i], loaders[i], model, split=split_names[i-1],
@@ -285,7 +356,7 @@ def custom_train(
             if export is not None:
                 export.update(cur_epoch, perf[1][-1], perf[2][-1], collectors,
                               cur_epoch + 1,
-                              sum(full_epoch_times) + time.perf_counter() - start_time)
+                              prior_seconds + sum(full_epoch_times) + time.perf_counter() - start_time)
         else:
             for i in range(1, num_splits):
                 perf[i].append(perf[i][-1])
@@ -293,17 +364,12 @@ def custom_train(
         val_perf = perf[1]
         full_epoch_times.append(time.perf_counter() - start_time)
 
-        # Checkpoint with regular frequency (if enabled).
-        if cfg.train.enable_ckpt and not cfg.train.ckpt_best \
-                and is_ckpt_epoch(cur_epoch):
-            save_ckpt(model, optimizer, scheduler, cur_epoch)
-
         # Log to wandb if enabled
         if cfg.wandb.use:
             run.log(flatten_dict(perf), step=cur_epoch)
 
         # Log current best stats on eval epoch.
-        if is_eval_epoch(cur_epoch, start_epoch):
+        if evaluate:
             best_epoch = np.array([vp['loss'] for vp in val_perf]).argmin()
             best_train = best_val = best_test = ""
             if cfg.metric_best != 'auto':
@@ -341,36 +407,48 @@ def custom_train(
                     run.summary["full_epoch_time_avg"] = np.mean(full_epoch_times)
                     run.summary["full_epoch_time_sum"] = np.sum(full_epoch_times)
 
-            # Checkpoint the best epoch params (if enabled).
-            if cfg.train.enable_ckpt and cfg.train.ckpt_best and \
-                    best_epoch == cur_epoch:
-                save_ckpt(model, optimizer, scheduler, cur_epoch)
-                if cfg.train.ckpt_clean:  # Delete old ckpt each time.
-                    clean_ckpt()
-                
+            best_epoch_number = cur_epoch - len(val_perf) + 1 + best_epoch
             # Log epoch stats
             logging.info(
                     f"> Epoch {cur_epoch}: took {full_epoch_times[-1]:.1f}s "
                     f"(avg {np.mean(full_epoch_times):.1f}s) | "
-                    f"Best so far: epoch {best_epoch}\t"
+                    f"Best so far: epoch {best_epoch_number}\t"
                     f"train_loss: {perf[0][best_epoch]['loss']:.4f} {best_train}\t"
                     f"val_loss: {perf[1][best_epoch]['loss']:.4f} {best_val}\t"
                     f"test_loss: {perf[2][best_epoch]['loss']:.4f} {best_test}"
                 )
 
         epochs_done = cur_epoch + 1
+        wall_stop = epochs_done < end_epoch and should_stop(
+            time.perf_counter() - wall_start, full_epoch_times, cfg.train.max_wall_hours)
+        save_best = (evaluate and cfg.train.ckpt_best and best_epoch_number == cur_epoch
+                     and (export is None or export.best['epoch'] == cur_epoch))
+        periodic = (resumable or not cfg.train.ckpt_best) and is_ckpt_epoch(cur_epoch)
+        if wall_stop or (cfg.train.enable_ckpt and (periodic or save_best)):
+            extra = None
+            if resumable:
+                extra = {'rng': rng_state(), 'best': export.best if export else None,
+                         'train_seconds': prior_seconds + sum(full_epoch_times), 'perf': perf}
+            save_ckpt(model, optimizer, scheduler, cur_epoch, extra=extra)
+            if cfg.train.ckpt_clean and cfg.train.ckpt_best:
+                clean_ckpt(export.best['epoch'] if export else None)
+        if wall_stop:
+            stopped_reason = 'wall_clock'
+            logging.info('Wall-clock limit: stopping after epoch %s', cur_epoch)
+            break
 
-    if export is not None:
-        export.write_metrics(epochs_done, sum(full_epoch_times), 'max_epoch')
+    if export is not None and export.best is not None:
+        export.write_metrics(epochs_done, prior_seconds + sum(full_epoch_times), stopped_reason)
 
-    logging.info(f"Avg time per epoch: {np.mean(full_epoch_times):.2f}s")
+    if full_epoch_times:
+        logging.info(f"Avg time per epoch: {np.mean(full_epoch_times):.2f}s")
     logging.info(f"Total train loop time: {np.sum(full_epoch_times) / 3600:.2f}h")
     
     # Cleanup
     for logger in loggers:
         logger.close()
     if cfg.train.ckpt_clean:
-        clean_ckpt()
+        clean_ckpt(export.best['epoch'] if export and export.best else None)
     if cfg.wandb.use:
         run.finish()
         run = None

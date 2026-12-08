@@ -32,6 +32,16 @@ def set_cfg_misc(cfg):
     # would be evaluated under the same set of data.
     cfg.val.iter_per_epoch = 0
 
+    # Run directory of a previous session to continue from. Enables
+    # train.auto_resume and copies into this session's run_dir first, so it
+    # may be read-only.
+    cfg.train.resume_from = ""
+
+    # Stop cleanly, after saving the checkpoint and the export, once the next
+    # epoch would end more than this many hours after the process started.
+    # 0 disables the stop.
+    cfg.train.max_wall_hours = 0.0
+
     # Sampling parameters
     cfg.train.persistent_workers = False
     cfg.train.pin_memory = False

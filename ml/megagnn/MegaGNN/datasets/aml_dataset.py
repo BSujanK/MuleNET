@@ -3,9 +3,7 @@ import sys, os
 import os.path as osp
 import pandas as pd
 import numpy as np
-import datatable as dt
-from datetime import datetime
-from datatable import f,join,sort
+from pyarrow.parquet import read_schema
 from collections import defaultdict
 from typing import Callable, List, Optional
 
@@ -17,7 +15,7 @@ from .temporal_dataset import TemporalDataset
 
 from MegaGNN.cpp import ports_cpp
 from MegaGNN.graphgym.config import cfg
-from MegaGNN.mulenet import edge_map_frame, split_ids_frame
+from MegaGNN.mulenet import dataset_lock, format_transactions, write_dataset_exports
 
 
 def z_norm(data):
@@ -26,74 +24,12 @@ def z_norm(data):
     return (data - data.mean(0).unsqueeze(0)) / std
 
 def format_dataset(inPath):
-    r'''
-    Turn text attributed dataset into a dataset only contains numbers.
-    '''
-    outPath = os.path.dirname(inPath) + "/formatted_transactions.csv"
-
-    raw = dt.fread(inPath, columns = dt.str32)
-
-    currency = dict()
-    paymentFormat = dict()
-    bankAcc = dict()
-    account = dict()
-
-    def get_dict_val(name, collection):
-        if name in collection:
-            val = collection[name]
-        else:
-            val = len(collection)
-            collection[name] = val
-        return val
-
-    header = "EdgeID,from_id,to_id,Timestamp,\
-    Amount Sent,Sent Currency,Amount Received,Received Currency,\
-    Payment Format,Is Laundering\n"
-
-    firstTs = -1
-
-    with open(outPath, 'w') as writer:
-        writer.write(header)
-        for i in range(raw.nrows):
-            datetime_object = datetime.strptime(raw[i,"Timestamp"], '%Y/%m/%d %H:%M')
-            ts = datetime_object.timestamp()
-            day = datetime_object.day
-            month = datetime_object.month
-            year = datetime_object.year
-            hour = datetime_object.hour
-            minute = datetime_object.minute
-
-            if firstTs == -1:
-                startTime = datetime(year, month, day)
-                firstTs = startTime.timestamp() - 10
-
-            ts = ts - firstTs
-
-            cur1 = get_dict_val(raw[i,"Receiving Currency"], currency)
-            cur2 = get_dict_val(raw[i,"Payment Currency"], currency)
-
-            fmt = get_dict_val(raw[i,"Payment Format"], paymentFormat)
-
-            fromAccIdStr = raw[i,"From Bank"] + raw[i,2]
-            fromId = get_dict_val(fromAccIdStr, account)
-
-            toAccIdStr = raw[i,"To Bank"] + raw[i,4]
-            toId = get_dict_val(toAccIdStr, account)
-
-            amountReceivedOrig = float(raw[i,"Amount Received"])
-            amountPaidOrig = float(raw[i,"Amount Paid"])
-
-            isl = int(raw[i,"Is Laundering"])
-
-            line = '%d,%d,%d,%d,%f,%d,%f,%d,%d,%d\n' % \
-                        (i,fromId,toId,ts,amountPaidOrig,cur2, amountReceivedOrig,cur1,fmt,isl)
-
-            writer.write(line)
-
-    formatted = dt.fread(outPath)
-    formatted = formatted[:,:,sort(3)]
-
-    formatted.to_csv(outPath)
+    try:
+        import datatable
+    except ImportError:
+        datatable = None
+    format_transactions(inPath, osp.join(osp.dirname(inPath), 'formatted_transactions.csv'),
+                        datatable)
 
 
 def ports_with_cpp(graph, permute_ports=False):    
@@ -249,6 +185,23 @@ class AMLDataset(TemporalDataset):
     def processed_file_names(self) -> str:
         return ['data.pt', 'ports.pt', 'ports_permuted.pt', 'simp_edge_batch.pt', 'simp_edge_batch_with_currency_type.pt', 'currency_type.pt', 'edge_ids.pt']
 
+    def _process(self):
+        parent = osp.dirname(self.processed_dir)
+        os.makedirs(parent, exist_ok=True)
+        with dataset_lock(osp.join(parent, '.processed.lock')):
+            super()._process()
+            edge_map = osp.join(self.processed_dir, 'edge_map.parquet')
+            split_ids = osp.join(self.processed_dir, 'split_ids.parquet')
+            if not (osp.isfile(edge_map) and osp.isfile(split_ids)
+                    and read_schema(edge_map).names == ['EdgeID', 'raw_row']):
+                # Upgrade the sidecars from the cached graphs and their masks.
+                graphs = torch.load(self.processed_paths[0])
+                ids = torch.load(self.processed_paths[6])
+                task = ('node', 'to', 'node')
+                positions = {split: torch.where(graphs[split][task].split_mask)[0].numpy()
+                             for split in ['train', 'val', 'test']}
+                write_dataset_exports(self.processed_dir, ids['test'].numpy(), positions)
+
     def process(self):
 
         transaction_file = osp.join(self.raw_dir, "formatted_transactions.csv")
@@ -390,18 +343,16 @@ class AMLDataset(TemporalDataset):
         if self.pre_transform is not None:
             data = self.pre_transform(data)
 
-        torch.save(self.data_dict, self.processed_paths[0])
-        torch.save(self.ports_dict, self.processed_paths[1])
-        torch.save(self.ports_dict_permuted, self.processed_paths[2])
-        torch.save(self.simp_edge_batch_dict, self.processed_paths[3])
-        torch.save(self.simp_edge_batch_with_edge_type_dict, self.processed_paths[4])
-        torch.save(self.currency_type_dict, self.processed_paths[5])
-        torch.save(self.edge_id_dict, self.processed_paths[6])
+        write_dataset_exports(self.processed_dir, edge_ids,
+                              {'train': train_inds.numpy(), 'val': val_inds.numpy(),
+                               'test': test_inds.numpy()})
 
-        edge_map_frame(edge_ids).to_parquet(osp.join(self.processed_dir, 'edge_map.parquet'), index=False)
-        split_ids_frame(edge_ids, {'train': train_inds.numpy(), 'val': val_inds.numpy(),
-                                   'test': test_inds.numpy()}).to_parquet(
-            osp.join(self.processed_dir, 'split_ids.parquet'), index=False)
+        payloads = (self.data_dict, self.ports_dict, self.ports_dict_permuted,
+                    self.simp_edge_batch_dict, self.simp_edge_batch_with_edge_type_dict,
+                    self.currency_type_dict, self.edge_id_dict)
+        for path, payload in zip(self.processed_paths, payloads):
+            torch.save(payload, path + '.tmp')
+            os.replace(path + '.tmp', path)
 
     def __repr__(self) -> str:
         return f'AML_Dataset(name={self.name})'

@@ -1,5 +1,6 @@
 import datetime
 import logging
+import time
 import torch
 from torch_geometric import seed_everything
 
@@ -75,6 +76,7 @@ def create_training_components(dataset):
 
 
 def main():
+    wall_start = time.perf_counter()
     args = parse_args()
     setup_config(args)
     setup_environment(args)
@@ -86,7 +88,8 @@ def main():
     model, optimizer, scheduler = create_training_components(dataset)
     
     # Start training
-    train_dict[cfg.train.mode](loggers, loaders, model, optimizer, scheduler)
+    train_kwargs = {'wall_start': wall_start} if cfg.train.mode == 'custom' else {}
+    train_dict[cfg.train.mode](loggers, loaders, model, optimizer, scheduler, **train_kwargs)
 
     logging.info(f"[*] All done: {datetime.datetime.now()}")
 
