@@ -160,7 +160,8 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.model-switch button[aria-pressed="true"] { color: var(--inverse); }
+.model-switch button:not([aria-pressed="true"]):hover:not(:disabled) { color: var(--ink); }
+.model-switch button[aria-pressed="true"], .model-switch button[aria-pressed="true"]:hover:not(:disabled) { color: var(--inverse); }
 .header-avatar { width: 34px; height: 34px; border-color: var(--ink); background: #111016; font-size: 11px; }
 
 .overview-area { position: relative; }
