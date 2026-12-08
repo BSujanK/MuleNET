@@ -72,7 +72,7 @@ def corpus(tmp_path):
         ):
             dst.write(f"BEGIN LAUNDERING ATTEMPT - {kind}\n")
             csv.writer(dst).writerows(members)
-            dst.write("END LAUNDERING ATTEMPT\n")
+            dst.write(f"END LAUNDERING ATTEMPT - {kind.split(':')[0]}\n\n")
     paths["cache"].mkdir()
     pq.write_table(pa.table({"EdgeID": edge_ids[::-1], "raw_row": list(range(len(rows)))[::-1]}),
                    paths["cache"] / "edge_map.parquet")

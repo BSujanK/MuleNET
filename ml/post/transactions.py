@@ -104,7 +104,7 @@ def _read_patterns(path: Path) -> tuple[int, pa.Table]:
                 if not pattern_type:
                     raise ValueError(f"{path}:{line_no}: missing pattern type")
                 count += 1
-            elif line == END and pattern_type is not None:
+            elif (line == END or line.startswith(END + " - ")) and pattern_type is not None:
                 pattern_type = None
             elif pattern_type is not None and not line.startswith("BEGIN LAUNDERING ATTEMPT"):
                 fields = next(csv.reader([line]))
