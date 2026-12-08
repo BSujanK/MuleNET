@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { count, decimal, modelName, percent, timestamp } from "../lib/format";
 import { getOverview, type OverviewResult } from "../lib/overview-api";
 import type { Metrics, OverviewPatterns, OverviewSeries, ProbabilityBin, ScoredTransaction } from "../lib/types";
@@ -83,37 +83,109 @@ function linePath(points: Point[]) {
   }).join(" ");
 }
 
+type SeriesShape = { primary: Point[]; secondary: Point[] };
+
+function seriesPaths({ primary, secondary }: SeriesShape) {
+  const path = linePath(primary);
+  const [lastX, lastY] = primary[primary.length - 1];
+  return {
+    primary: path,
+    secondary: linePath(secondary),
+    area: `${path} L ${lastX} ${chartHeight} L 7 ${chartHeight} Z`,
+    end: `translate(${lastX} ${lastY})`,
+  };
+}
+
 function TransferSeries({ data }: { data: OverviewSeries }) {
   const rows = data.items;
-  if (!rows.length) return <p className="overview-empty">No test transfers.</p>;
   const max = rows.reduce((largest, row) => Math.max(largest, row.flagged, row.laundering), 1);
   const points = (key: "flagged" | "laundering"): Point[] => rows.map((row, index) => [
     7 + index * (chartWidth - 14) / Math.max(1, rows.length - 1),
     chartBaseline - row[key] / max * (chartBaseline - 12),
   ]);
-  const primary = points("flagged");
-  const path = linePath(primary);
-  const [lastX, lastY] = primary[primary.length - 1];
+  const shape: SeriesShape = { primary: points("flagged"), secondary: points("laundering") };
+  const shown = useRef<SeriesShape | null>(null);
+  const primaryRef = useRef<SVGPathElement>(null);
+  const secondaryRef = useRef<SVGPathElement>(null);
+  const areaRef = useRef<SVGPathElement>(null);
+  const endRef = useRef<SVGGElement>(null);
+  const [scrub, setScrub] = useState<number | null>(null);
+
+  // Morph from the shape on screen to the new one, so a model switch reshapes the chart instead of redrawing it.
+  useLayoutEffect(() => {
+    if (!rows.length) return;
+    const from = shown.current;
+    const write = (next: SeriesShape) => {
+      const paths = seriesPaths(next);
+      primaryRef.current?.setAttribute("d", paths.primary);
+      secondaryRef.current?.setAttribute("d", paths.secondary);
+      areaRef.current?.setAttribute("d", paths.area);
+      endRef.current?.setAttribute("transform", paths.end);
+    };
+    if (!from || from.primary.length !== shape.primary.length || matchMedia(motionQuery).matches) {
+      shown.current = shape;
+      return;
+    }
+    const mix = (a: Point[], b: Point[], t: number): Point[] => b.map(([x, y], i) => [x, a[i][1] + (y - a[i][1]) * t]);
+    let frame: number;
+    const starts = performance.now();
+    function render(time: number) {
+      const progress = Math.min(1, (time - starts) / 650);
+      const t = 1 - (1 - progress) ** 4;
+      shown.current = { primary: mix(from!.primary, shape.primary, t), secondary: mix(from!.secondary, shape.secondary, t) };
+      write(shown.current);
+      if (progress < 1) frame = requestAnimationFrame(render);
+    }
+    render(starts);
+    frame = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(frame);
+    // The shape is derived from data; rerunning on data alone keeps the morph from restarting on hover renders.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+
+  if (!rows.length) return <p className="overview-empty">No test transfers.</p>;
+  const paths = seriesPaths(shape);
   const ticks = Array.from({ length: Math.min(7, rows.length) }, (_, index) =>
     rows[Math.round(index * (rows.length - 1) / Math.max(1, Math.min(7, rows.length) - 1))],
   );
+  const scrubRow = scrub === null ? null : rows[scrub];
+  const scrubX = scrub === null ? 0 : shape.primary[scrub][0] / chartWidth * 100;
+  const scrubY = scrub === null ? 0 : shape.primary[scrub][1] / chartHeight * 100;
+  function track(event: PointerEvent<SVGSVGElement>) {
+    const box = event.currentTarget.getBoundingClientRect();
+    const x = (event.clientX - box.left) / box.width * chartWidth;
+    setScrub(Math.max(0, Math.min(rows.length - 1, Math.round((x - 7) / (chartWidth - 14) * (rows.length - 1)))));
+  }
   return (
     <figure className="transfer-series">
-      <svg className="series-plot" viewBox={`0 0 ${chartWidth} ${chartHeight}`} preserveAspectRatio="none"
-        role="img" aria-label="Hourly transfers in UTC. White line shows flagged transfers, dim blue line shows known laundering.">
-        <defs>
-          <linearGradient id="series-gradient" x2="0" y2="1" gradientUnits="objectBoundingBox">
-            <stop stopColor="#6291ff" stopOpacity=".62" /><stop offset="100%" stopColor="#567cff" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        <path className="series-area" d={`${path} L ${lastX} ${chartHeight} L 7 ${chartHeight} Z`} fill="url(#series-gradient)" />
-        <path className="series-line series-secondary" d={linePath(points("laundering"))} pathLength="1" />
-        <path className="series-line series-primary" d={path} pathLength="1" />
-        <g className="series-end">
-          <circle className="series-halo" cx={lastX} cy={lastY} r="6" />
-          <circle cx={lastX} cy={lastY} r="3.2" fill="white" />
-        </g>
-      </svg>
+      <div className="series-frame">
+        <svg className="series-plot" viewBox={`0 0 ${chartWidth} ${chartHeight}`} preserveAspectRatio="none"
+          role="img" aria-label="Hourly transfers in UTC. White line shows flagged transfers, dim blue line shows known laundering."
+          onPointerMove={track} onPointerLeave={() => setScrub(null)}>
+          <defs>
+            <linearGradient id="series-gradient" x2="0" y2="1" gradientUnits="objectBoundingBox">
+              <stop stopColor="#6291ff" stopOpacity=".62" /><stop offset="100%" stopColor="#567cff" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path ref={areaRef} className="series-area" d={paths.area} fill="url(#series-gradient)" />
+          <path ref={secondaryRef} className="series-line series-secondary" d={paths.secondary} pathLength="1" />
+          <path ref={primaryRef} className="series-line series-primary" d={paths.primary} pathLength="1" />
+          <g ref={endRef} transform={paths.end}>
+            <g className="series-end">
+              <circle className="series-halo" r="6" />
+              <circle r="3.2" fill="white" />
+            </g>
+          </g>
+        </svg>
+        {scrubRow && <div className="series-scrub" aria-hidden="true"
+          style={{ "--x": `${scrubX}%`, "--y": `${scrubY}%`, "--flip": scrubX > 70 ? 1 : 0 } as CSSProperties}>
+          <i className="series-guide" /><i className="series-dot" />
+          <span className="series-tip">
+            <time>{axisDate.format(scrubRow.ts * 1000)} · {axisTime.format(scrubRow.ts * 1000)}:00</time>
+            <b>{count(scrubRow.flagged)}</b> flagged · <b>{count(scrubRow.laundering)}</b> laundering
+          </span>
+        </div>}
+      </div>
       <figcaption className="series-axis">
         <span className="sr-only">Time in UTC</span>
         {ticks.map(({ ts }) => {
@@ -163,7 +235,7 @@ function Histogram({ bins }: { bins: ProbabilityBin[] }) {
         return (
           <li key={bin.start} aria-label={range} title={range}
             style={{ "--fill": bin.count / max, "--i": index } as CSSProperties}>
-            <span className="histogram-track"><i /></span>
+            <span className="histogram-track"><i /><b className="histogram-count" aria-hidden="true">{count(bin.count)}</b></span>
             <span className="histogram-label" aria-hidden="true">{bin.start.toFixed(2)}</span>
           </li>
         );
@@ -288,6 +360,28 @@ function ActivityReplay({ rows, end, loading }: { rows: ScoredTransaction[]; end
   );
 }
 
+// Panels follow the pointer with a soft light; Ring recall also tilts toward it, like a card held up to a lamp.
+function followPointer(event: PointerEvent<HTMLDivElement>, last: { current: HTMLElement | null }) {
+  const panel = (event.target as Element).closest<HTMLElement>(".overview-panel");
+  if (last.current && last.current !== panel) settle(last.current);
+  last.current = panel;
+  if (!panel || event.pointerType !== "mouse") return;
+  const box = panel.getBoundingClientRect();
+  const x = (event.clientX - box.left) / box.width;
+  const y = (event.clientY - box.top) / box.height;
+  panel.style.setProperty("--mx", `${x * 100}%`);
+  panel.style.setProperty("--my", `${y * 100}%`);
+  if (panel.classList.contains("recall-panel") && !matchMedia(motionQuery).matches) {
+    panel.style.setProperty("--ry", `${(x - .5) * 9}deg`);
+    panel.style.setProperty("--rx", `${(.5 - y) * 7}deg`);
+  }
+}
+
+function settle(panel: HTMLElement) {
+  panel.style.setProperty("--rx", "0deg");
+  panel.style.setProperty("--ry", "0deg");
+}
+
 export function OverviewPanels({ metrics, initial }: { metrics: Metrics; initial: OverviewResult }) {
   const dashboard = useDashboard();
   const model = dashboard?.model || metrics.default_model;
@@ -309,6 +403,7 @@ export function OverviewPanels({ metrics, initial }: { metrics: Metrics; initial
     if (!loading && loaded.result.ok) confirmModel?.(model);
   }, [confirmModel, loaded.result.ok, loading, model]);
 
+  const lastPanel = useRef<HTMLElement | null>(null);
   const retry = () => setAttempt((value) => value + 1);
   if (!loaded.result.ok && !loading) return <Status kind="error" retry={retry}>{loaded.result.message}</Status>;
   if (!loaded.result.ok) return <Status kind="loading">Loading Overview…</Status>;
@@ -321,16 +416,18 @@ export function OverviewPanels({ metrics, initial }: { metrics: Metrics; initial
 
   return (
     <div className="overview-area" aria-busy={loading}>
-      <div className={`overview-grid${loading ? " overview-updating" : ""}`}>
+      <div className={`overview-grid${loading ? " overview-updating" : ""}`}
+        onPointerMove={(event) => followPointer(event, lastPanel)}
+        onPointerLeave={() => { if (lastPanel.current) settle(lastPanel.current); lastPanel.current = null; }}>
         <section className="glow-panel light-cobalt overview-panel volume-panel">
           <h2>Flagged volume</h2>
           <div className="overview-number"><AnimatedValue value={series.flagged_amount_usd} format={usd} /></div>
           <div className="overview-meta volume-meta">
-            <span className="f1-pill">{decimal(f1)} F1</span>
+            <span className="f1-pill"><AnimatedValue value={f1} format={decimal} /> F1</span>
             {published && <span>vs {decimal(published.f1_mean)} published</span>}
             <span>USD-paid transfers</span>
           </div>
-          <TransferSeries key={loaded.model} data={series} />
+          <TransferSeries data={series} />
         </section>
         <section className="glow-panel light-emerald overview-panel recall-panel" aria-label={`Ring recall, recipe A · ${artifactModel}`}
           title={`Recipe A · ${artifactModel}`}>
@@ -342,7 +439,7 @@ export function OverviewPanels({ metrics, initial }: { metrics: Metrics; initial
           <h2>Alerted accounts</h2>
           <div className="overview-number"><AnimatedValue value={patterns.alerted_accounts} format={wholeCount} delay={180} /></div>
           <p className="overview-meta" title={artifactModel}>top 1% by risk</p>
-          <Histogram key={loaded.model} bins={histogram} />
+          <Histogram bins={histogram} />
         </section>
         <section className="glow-panel light-iris overview-panel patterns-panel">
           <div className="patterns-heading">
@@ -358,7 +455,7 @@ export function OverviewPanels({ metrics, initial }: { metrics: Metrics; initial
               </strong>
             </div>
           </div>
-          <PatternRows key={loaded.model} data={patterns} />
+          <PatternRows data={patterns} />
         </section>
       </div>
       {!loading && loaded.model !== patterns.model && (

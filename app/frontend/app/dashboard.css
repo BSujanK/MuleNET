@@ -1,3 +1,8 @@
+@property --spot { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --lit { syntax: "<number>"; inherits: true; initial-value: .78; }
+@property --rx { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@property --ry { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+
 :root {
   --gutter: 16px;
   --panel-radius: 20px;
@@ -274,7 +279,8 @@
   background: #ffffff0c;
   text-decoration: none;
 }
-.activity-row:hover { background: var(--glass-hover); }
+.activity-row { transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out); }
+.activity-row:hover { background: var(--glass-hover); border-color: #ffffff30; }
 .activity-row .avatar { grid-area: avatar; width: 23px; height: 23px; font-size: 8px; }
 .activity-from { grid-area: from; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .activity-from, .activity-amount, .activity-known { font-size: 10px; line-height: 1.2; }
@@ -289,7 +295,8 @@
   opacity: 0;
 }
 
-.overview-updating { visibility: hidden; }
+.overview-grid { transition: opacity 220ms var(--ease-out), filter 220ms var(--ease-out); }
+.overview-updating { opacity: .42; filter: saturate(.55); pointer-events: none; }
 .overview-skeleton { position: absolute; inset: 0; }
 .skeleton-rows { display: grid; width: 100%; gap: 6px; }
 .skeleton-rows > span {
@@ -354,7 +361,7 @@ button.copy-button {
 .progress-spinner { display: block; width: 13px; height: 13px; border: 1.5px solid var(--label); border-right-color: transparent; border-radius: 50%; }
 .graph-frame { background: radial-gradient(ellipse at 50% 100%, #24183d, #09080d 75%); }
 
-@keyframes rise-in { from { transform: translateY(8px); filter: blur(4px); opacity: 0; } to { transform: none; filter: none; opacity: 1; } }
+@keyframes rise-in { from { translate: 0 8px; filter: blur(4px); opacity: 0; } to { translate: none; filter: none; opacity: 1; } }
 @keyframes line-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes area-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes dot-pop { from { opacity: 0; transform: scale(.25); } to { opacity: 1; transform: scale(1); } }
@@ -393,8 +400,13 @@ button.copy-button {
   .series-end { transform-box: fill-box; transform-origin: center; animation: dot-pop 260ms 1200ms var(--ease-out) both; }
   .series-halo { animation: breathe 3s 1460ms ease-in-out infinite; }
   .gauge-fill { animation: gauge-sweep 1200ms 60ms linear(0, .344, .590, .760, .870, .938, .974, .992, .998, 1, 1) both; }
-  .histogram-track i { animation: scale-bars 550ms calc(180ms + var(--i) * 50ms) var(--ease-out) both; }
-  .pattern-track i { animation: scale-track 620ms calc(240ms + var(--i) * 80ms) var(--ease-out) both; }
+  .histogram-track i { animation: scale-bars 550ms calc(180ms + var(--i) * 50ms) var(--ease-out) both; transition: height 650ms calc(var(--i) * 40ms) var(--ease-out), filter 200ms; }
+  .pattern-track i { animation: scale-track 620ms calc(240ms + var(--i) * 80ms) var(--ease-out) both; transition: width 650ms calc(var(--i) * 60ms) var(--ease-out), filter 200ms; }
+  .overview-skeleton { animation: area-in 220ms 380ms var(--ease-out) both; }
+  .recall-panel { transition: --rx 520ms var(--ease-out), --ry 520ms var(--ease-out), --spot 350ms var(--ease-out), --lit 450ms var(--ease-out); }
+  .series-guide, .series-dot, .series-tip { transition: left 110ms var(--ease-out), top 110ms var(--ease-out); }
+  .series-scrub { animation: area-in 160ms var(--ease-out) both; }
+  .histogram-count { transition: opacity 180ms var(--ease-out), translate 220ms var(--ease-out), bottom 650ms var(--ease-out); }
   .activity-exit { animation: replay-exit 430ms var(--ease-out) both; }
   .replay-pill:not([aria-pressed="true"]):not(:disabled) i { animation: breathe 3s ease-in-out infinite; }
   .search-results { animation: drop-results 200ms var(--ease-out) both; }
@@ -457,3 +469,68 @@ button.copy-button {
   .dashboard-search { flex: 1; }
   .header-avatar { margin-left: auto; }
 }
+
+/* Pointer light, tilt and chart scrubbing. */
+.overview-panel { transition: --spot 350ms var(--ease-out), --lit 450ms var(--ease-out); }
+.recall-panel { transform: perspective(900px) rotateX(var(--rx)) rotateY(var(--ry)); }
+.gauge-fill { transition: filter 400ms var(--ease-out); }
+@media (hover: hover) and (pointer: fine) {
+  .overview-panel:hover { --spot: 1; --lit: .96; }
+  .activity-panel:hover { --lit: .72; }
+  .recall-panel:hover .gauge-fill { filter: drop-shadow(0 0 10px #34dfa3c8); }
+  .histogram li:hover .histogram-track i { filter: drop-shadow(0 0 9px #ffe5cfd0) brightness(1.04); }
+  .histogram li:hover .histogram-count { opacity: 1; translate: -50% 0; }
+  .histogram li:hover .histogram-label, .pattern-rows li:hover > div { color: var(--ink); }
+  .pattern-rows li:hover i { filter: brightness(1.28) drop-shadow(0 0 6px #c9c3ff80); }
+}
+.pattern-rows li > div { transition: color 160ms; }
+.histogram-label { transition: color 160ms; }
+.histogram-count {
+  position: absolute;
+  left: 50%;
+  bottom: calc((100% - 4px) * var(--fill) + 7px);
+  translate: -50% 4px;
+  opacity: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #160d08e6;
+  padding: 1px 4px;
+  color: var(--ink);
+  font-size: 9px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.series-frame { position: relative; }
+.series-plot { cursor: crosshair; }
+.series-scrub { position: absolute; inset: 0; pointer-events: none; }
+.series-guide { position: absolute; top: 0; bottom: 0; left: var(--x); width: 1px; background: linear-gradient(#b5ccff00, #b5ccff70 35%, #b5ccff45); }
+.series-dot {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 3px #4878ff55, 0 0 12px #6291ff;
+}
+.series-tip {
+  position: absolute;
+  top: -2px;
+  left: var(--x);
+  translate: calc(10px - var(--flip) * (100% + 20px)) 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #0a0f1ee8;
+  padding: 3px 7px;
+  color: var(--label);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px -8px #000;
+}
+.series-tip time { display: block; color: var(--ink); font-weight: 600; }
+.series-tip b { color: var(--ink); font-weight: 600; }
