@@ -193,7 +193,7 @@ These override earlier sections where they conflict.
 
 **Majors**
 - **M1. Wave cut-offs.** The deliverable is locked on wave-1 artifacts by about 16:00 on 8 Dec. Wave 2 has a hard stop at 00:15 on 9 Dec. Outputs that arrive by 00:45 are merged with one `ml/post` command, and later ones are reported as in progress.
-- **M2. Seeds.** The floor is the user's account alone: 1 seed per model, labelled preliminary. The headline includes only seeds with `epochs_run == target_epochs`; others are listed as partial. Models are compared at the same epoch fraction. The §6 criteria are "not evaluable" with fewer than 3 complete seeds.
+- **M2. Seeds.** The floor is the user's account alone: 1 seed per model, labelled preliminary. The headline includes only seeds with `epochs_run == target_epochs`; others are listed as partial. If a model has no complete seed, its wall-clock-truncated seeds (G2) form the headline instead, and each run keeps its `truncated` status. Models are compared at the same epoch fraction. The §6 criteria are "not evaluable" with fewer than 3 complete seeds.
 - **M3. Quota.** Every owner records their remaining GPU hours before S5. Wave size is at most the remaining hours minus 1 h. Seed 0 of both models runs on the user's account.
 - **M4. Resume.** The checkpoint holds model, optimiser, scheduler, epoch, best val F1, best epoch and RNG states. A resume copies from `/kaggle/input` into `/kaggle/working` and runs on the same owner's account. `ml/post` keeps the later best-validation result. The smoke kernel tests resume (B6).
 - **M5. Ring and account metrics.**

@@ -237,6 +237,21 @@ def test_manifest_tracks_duplicate_partial_and_missing_runs(corpus):
     assert mega["n_seeds"] == 2
 
 
+def test_truncated_seeds_count_when_a_model_has_no_complete_seed(corpus):
+    paths, _ = corpus
+    for seed in (0, 1):
+        _write_metrics(paths["runs"] / f"mega_pna_{seed}" / "export", "mega_pna", seed, [0., .5][seed],
+                       epochs_run=1, stopped_reason="wall_clock")
+    _write_metrics(paths["runs"] / "multi_pna_eu_0" / "export", "multi_pna_eu", 0, 0.,
+                   epochs_run=1, stopped_reason="wall_clock")
+    _assert_success(_cli(paths))
+    models = _metrics(paths["out"])["models"]
+    assert [r["status"] for r in models["mega_pna"]["runs"]] == ["truncated", "truncated"]
+    assert models["mega_pna"]["n_seeds"] == 2 and "mega_pna_ens" in models
+    assert [r["status"] for r in models["multi_pna_eu"]["runs"]] == ["truncated", "complete"]
+    assert models["multi_pna_eu"]["n_seeds"] == 1
+
+
 def test_single_complete_seed_and_rounded_trainer_f1(corpus):
     paths, _ = corpus
     for name in ("mega_pna_0", "mega_pna_1", "multi_pna_eu_0"):

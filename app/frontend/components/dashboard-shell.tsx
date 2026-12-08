@@ -69,6 +69,7 @@ export function DashboardShell({ children, metrics, start, end }: {
   const modelRuns = metrics?.models[defaultModel]?.runs;
   const runs = defaultModel === "mega_pna_ens" && !modelRuns?.length ? metrics?.models.mega_pna?.runs : modelRuns;
   const complete = runs?.filter((run) => run.status === "complete").length ?? 0;
+  const truncated = runs?.filter((run) => run.status === "truncated").length ?? 0;
   const window = start === null || end === null ? null : `Test window ${timestamp(start).slice(0, 10)} – ${timestamp(end).slice(0, 10)}`;
   const meta = metrics ? [window, `default ${modelName(defaultModel)}`].filter(Boolean).join(" · ") : window;
 
@@ -104,6 +105,7 @@ export function DashboardShell({ children, metrics, start, end }: {
                 <span>Default model</span><strong>{modelName(defaultModel)}</strong>
                 {runs && runs.length > 0 ? <>
                   <span>{count(complete)} of {count(runs.length)} seeds complete</span>
+                  {truncated > 0 && <span>{count(truncated)} stopped at the time limit</span>}
                   <progress aria-label="Complete seeds" max={runs.length} value={complete} />
                 </> : <span>No runs recorded</span>}
               </div>

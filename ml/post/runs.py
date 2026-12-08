@@ -232,11 +232,12 @@ def analyze_runs(db: duckdb.DuckDBPyConnection, runs: list[Run]) -> dict:
     models = {}
     for model in TRAINED_MODELS:
         all_runs = [run for (name, _), run in sorted(kept.items()) if name == model]
-        done = sorted((run for run in all_runs if run.entry["status"] == "complete"),
-                      key=lambda run: (run.summary["val_f1"], run.summary["seed"]))
+        usable = ([run for run in all_runs if run.entry["status"] == "complete"]
+                  or [run for run in all_runs if run.entry["status"] == "truncated"])
+        done = sorted(usable, key=lambda run: (run.summary["val_f1"], run.summary["seed"]))
         if not done:
             for run in all_runs:
-                run.entry["skip_reason"] = f"{model} has no complete runs"
+                run.entry["skip_reason"] = f"{model} has no complete or truncated runs"
             continue
         median_run = done[len(done) // 2]
         threshold = median_run.evaluation["threshold"]
@@ -253,7 +254,8 @@ def analyze_runs(db: duckdb.DuckDBPyConnection, runs: list[Run]) -> dict:
             evaluation, _ = _evaluate(db)
             _add_scores(db, ENSEMBLE, evaluation["threshold"], budget)
             models[ENSEMBLE] = _model_block([], [evaluation], evaluation["threshold"], len(done), None)
-        logging.info("%s: %d complete seeds, score seed %d", model, len(done), median_run.summary["seed"])
+        logging.info("%s: %d %s seeds, score seed %d", model, len(done), done[0].entry["status"],
+                     median_run.summary["seed"])
     if not models:
-        raise ValueError("no model has a complete run")
+        raise ValueError("no model has a complete or truncated run")
     return models
