@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
-import { Suspense } from "react";
-import { Navigation } from "../components/navigation";
-import { modelName } from "../lib/format";
+import { DashboardShell } from "../components/dashboard-shell";
 import { getMetrics } from "../lib/metrics";
 import "./globals.css";
+import "./dashboard.css";
 
 const sans = localFont({
   src: [
@@ -30,30 +29,16 @@ export const metadata: Metadata = {
   description: "Analyst dashboard for AMLworld HI-Small transaction scores, account risk and detected rings.",
 };
 
-async function DefaultModel() {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const result = await getMetrics();
-  if (!result.ok) return null;
-  const name = result.data.default_model;
-  const model = result.data.models[name];
-  if (!model) return null;
-  return (
-    <div className="rail-footer">
-      <span>Default model</span>
-      <strong>{modelName(name)}</strong>
-      {model.preliminary && <span className="badge">Preliminary</span>}
-    </div>
-  );
-}
-
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const metrics = result.ok ? result.data : null;
   return (
     <html lang="en" className={`${sans.variable} ${mono.variable}`}>
       <body>
         <a className="skip-link" href="#main">Skip to content</a>
-        <div className="shell">
-          <Navigation><Suspense><DefaultModel /></Suspense></Navigation>
-          <main id="main" className="workspace" tabIndex={-1}>{children}</main>
-        </div>
+        <DashboardShell metrics={metrics} start={metrics?.test_start_ts ?? null} end={metrics?.test_end_ts ?? null}>
+          {children}
+        </DashboardShell>
       </body>
     </html>
   );

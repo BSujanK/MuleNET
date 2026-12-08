@@ -16,8 +16,9 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from ml.post.contract import validate_artifacts
 
 from .models import (
-    Account, AccountDetail, ErrorResponse, Health, Metrics, Page, Ring, RingDetail,
-    ScoredTransaction, TransactionDetail, TruncatedRingDetail,
+    Account, AccountDetail, ErrorResponse, Health, Metrics, OverviewPatterns, OverviewSeries,
+    Page, ProbabilityBin, Ring, RingDetail, ScoredTransaction, SearchMatch, TransactionDetail,
+    TruncatedRingDetail,
 )
 from .store import InvalidCursor, Store
 
@@ -46,6 +47,9 @@ def load_metrics(directory: Path, store: Store) -> Metrics:
     metrics["n_detected_rings"] = store.rows("SELECT count(*) AS total FROM rings")[0]["total"]
     formats = store.rows("SELECT DISTINCT pay_format FROM transactions ORDER BY pay_format")
     metrics["pay_formats"] = [row["pay_format"] for row in formats]
+    metrics.update(store.rows("""
+        SELECT min(ts) AS test_start_ts, max(ts) AS test_end_ts FROM transactions WHERE split = 'test'
+    """)[0])
     return Metrics.model_validate(metrics)
 
 
@@ -139,6 +143,99 @@ def health(store: Db) -> Health:
 @app.get("/api/metrics")
 def metrics(data: ArtifactMetrics) -> Metrics:
     return data
+
+
+@app.get("/api/overview/series", response_model=OverviewSeries)
+def overview_series(store: Db, data: ArtifactMetrics, model: ModelName | None = None,
+                    bucket: Literal["hour"] = "hour"):
+    rows = store.rows("""
+        SELECT epoch(time_bucket(INTERVAL '1 hour', to_timestamp(t.ts)))::BIGINT AS ts,
+               min(t.ts) AS first_ts, max(t.ts) AS last_ts,
+               count(*) FILTER (WHERE s.flagged) AS flagged,
+               count(*) FILTER (WHERE t.is_laundering = 1) AS laundering,
+               sum(t.amount_paid) FILTER (WHERE s.flagged AND t.pay_cur = 'US Dollar') AS usd
+        FROM transactions t LEFT JOIN scores s ON t.edge_id = s.edge_id AND s.model = ?
+        WHERE t.split = 'test'
+        GROUP BY 1 ORDER BY 1
+    """, [model or data.default_model])
+    if not rows:
+        return {"start_ts": None, "end_ts": None, "flagged_amount_usd": 0, "items": []}
+    by_hour = {row["ts"]: row for row in rows}
+    return {
+        "start_ts": rows[0]["first_ts"],
+        "end_ts": rows[-1]["last_ts"],
+        "flagged_amount_usd": sum(row["usd"] or 0 for row in rows),
+        "items": [
+            by_hour.get(ts, {"ts": ts, "flagged": 0, "laundering": 0})
+            for ts in range(rows[0]["ts"], rows[-1]["ts"] + 3600, 3600)
+        ],
+    }
+
+
+FLAGGED_TEST = """
+    FROM transactions t JOIN scores s USING (edge_id)
+    WHERE t.split = 'test' AND s.model = ? AND s.flagged
+"""
+
+
+@app.get("/api/overview/histogram", response_model=list[ProbabilityBin])
+def overview_histogram(store: Db, data: ArtifactMetrics, model: ModelName | None = None,
+                       bins: Annotated[int, Query(ge=1, le=100)] = 8):
+    return store.rows(f"""
+        WITH flagged AS (SELECT s.prob {FLAGGED_TEST}),
+        domain AS (SELECT CASE WHEN min(prob) >= 0.5 THEN 0.5 ELSE 0.0 END AS low FROM flagged),
+        counts AS (
+            SELECT least(? - 1, floor((prob - low) / (1.0 - low) * ?)::INTEGER) AS bin,
+                   count(*) AS count
+            FROM flagged CROSS JOIN domain GROUP BY 1
+        )
+        SELECT low + (1.0 - low) * bin / ? AS start,
+               low + (1.0 - low) * (bin + 1) / ? AS "end",
+               coalesce(counts.count, 0) AS count
+        FROM domain CROSS JOIN range(?) AS bins(bin) LEFT JOIN counts USING (bin)
+        ORDER BY bin
+    """, [model or data.default_model, bins, bins, bins, bins, bins])
+
+
+@app.get("/api/overview/patterns", response_model=OverviewPatterns)
+def overview_patterns(store: Db, data: ArtifactMetrics, model: ModelName | None = None):
+    # V2 supplies one set of account and ring artifacts, built with the default model.
+    items = store.rows("""
+        SELECT matched_type, count(*) AS count, sum(total_amount_usd) AS total_amount_usd
+        FROM rings GROUP BY matched_type ORDER BY count DESC, matched_type NULLS LAST
+    """)
+    amounts = [row["total_amount_usd"] for row in items if row["total_amount_usd"] is not None]
+    return {
+        "model": data.default_model,
+        "ring_count": sum(row["count"] for row in items),
+        "alerted_accounts": store.rows("SELECT count(*) AS total FROM accounts WHERE alerted_1pct")[0]["total"],
+        "total_amount_usd": sum(amounts) if amounts else None,
+        "items": items,
+    }
+
+
+@app.get("/api/activity", response_model=list[ScoredTransaction])
+def activity(store: Db, data: ArtifactMetrics, model: ModelName | None = None, limit: Limit = 50):
+    return store.rows(f"""
+        SELECT t.*, s.model, s.prob, s.flagged, s.flagged_b01
+        {FLAGGED_TEST} ORDER BY t.ts DESC, t.edge_id LIMIT ?
+    """, [model or data.default_model, limit])
+
+
+@app.get("/api/search", response_model=list[SearchMatch])
+def search(store: Db, q: Annotated[str, Query(min_length=1, max_length=128)]):
+    term = q.strip()
+    if not term:
+        return []
+    return store.rows("""
+        SELECT kind, id FROM (
+            SELECT 0 AS priority, 'transaction' AS kind, edge_id::VARCHAR AS id
+            FROM transactions WHERE edge_id = try_cast(? AS BIGINT) AND edge_id::VARCHAR = ?
+            UNION ALL
+            SELECT 1 AS priority, 'account' AS kind, acct_key AS id
+            FROM accounts WHERE starts_with(lower(acct_key), lower(?))
+        ) ORDER BY priority, id LIMIT 8
+    """, [term, term, term])
 
 
 @app.get("/api/transactions", response_model=Page[ScoredTransaction])

@@ -78,6 +78,8 @@ class Metrics(BaseModel):
     flags_by_model: dict[str, FlagCounts]
     n_detected_rings: int
     pay_formats: list[str]
+    test_start_ts: int | None
+    test_end_ts: int | None
 
 
 class Score(BaseModel):
@@ -106,6 +108,44 @@ class Transaction(BaseModel):
 
 class ScoredTransaction(Transaction, Score):
     pass
+
+
+class OverviewBucket(BaseModel):
+    ts: int
+    flagged: int
+    laundering: int
+
+
+class OverviewSeries(BaseModel):
+    start_ts: int | None
+    end_ts: int | None
+    flagged_amount_usd: float
+    items: list[OverviewBucket]
+
+
+class ProbabilityBin(BaseModel):
+    start: float
+    end: float
+    count: int
+
+
+class PatternGroup(BaseModel):
+    matched_type: str | None
+    count: int
+    total_amount_usd: float | None
+
+
+class OverviewPatterns(BaseModel):
+    model: str
+    ring_count: int
+    alerted_accounts: int
+    total_amount_usd: float | None
+    items: list[PatternGroup]
+
+
+class SearchMatch(BaseModel):
+    kind: Literal["account", "transaction"]
+    id: str
 
 
 class TransactionDetail(Transaction):

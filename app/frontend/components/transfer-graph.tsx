@@ -83,6 +83,18 @@ export function TransferGraph({
       });
       core.current = graph;
       graph.fit(undefined, 38);
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        graph.nodes().forEach((node) => {
+          const width = node.width();
+          const height = node.height();
+          node.style({ opacity: 0, width: width * .72, height: height * .72 });
+          node.animate({ style: { opacity: 1, width, height } }, {
+            duration: 500,
+            easing: "ease-out",
+            complete: () => { node.removeStyle("opacity width height"); },
+          });
+        });
+      }
       void document.fonts.ready.then(() => {
         if (!graph?.destroyed()) graph?.forceRender();
       });

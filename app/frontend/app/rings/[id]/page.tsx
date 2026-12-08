@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ServerError } from "../../../components/server-error";
+import { CopyButton } from "../../../components/copy-button";
 import { TransferGraph } from "../../../components/transfer-graph";
 import { AccountLink, Label, PageHeader, Risk, Status, Table, TableTimestamp } from "../../../components/ui";
 import { getApi } from "../../../lib/api";
@@ -14,9 +15,9 @@ export default async function RingPage({ params }: { params: Promise<{ id: strin
   const result = await getApi(`/rings/${encodeURIComponent(id)}`);
   return (
     <>
-      <div className="breadcrumb"><Link href="/rings">← Rings</Link></div>
       <PageHeader title={<>Ring <span className="mono">{id}</span></>}>
-        {result.ok && <>Active from <span className="mono">{timestamp(result.data.ring.first_ts)}</span> to <span className="mono">{timestamp(result.data.ring.last_ts)}</span> UTC.</>}
+        <Link href="/rings">← Rings</Link>
+        {result.ok && <> · Active from <span className="mono">{timestamp(result.data.ring.first_ts)}</span> to <span className="mono">{timestamp(result.data.ring.last_ts)}</span> UTC.</>}
       </PageHeader>
       {!result.ok ? (
         result.status === 404 || result.status === 400
@@ -58,7 +59,7 @@ function RingExplorer({ detail }: { detail: RingDetail }) {
               <thead><tr><th scope="col">Account</th><th scope="col">Bank</th><th scope="col" className="numeric">Risk</th><th scope="col">Touches known laundering</th></tr></thead>
               <tbody>{nodes.map((node) => (
                 <tr key={node.id}>
-                  <th scope="row"><AccountLink id={node.id} /></th><td className="mono">{node.bank}</td>
+                  <th scope="row"><AccountLink id={node.id} copy /></th><td className="mono">{node.bank}</td>
                   <td className="numeric"><Risk value={node.risk} /></td><td>{node.label_touch ? "Yes" : "No"}</td>
                 </tr>
               ))}</tbody>
@@ -75,8 +76,8 @@ function RingExplorer({ detail }: { detail: RingDetail }) {
               </tr></thead>
               <tbody>{edges.map((edge) => (
                 <tr key={edge.id}>
-                  <th scope="row" className="mono">{edge.id}</th><td><TableTimestamp value={edge.ts} /></td>
-                  <td><AccountLink id={edge.source} /></td><td><AccountLink id={edge.target} /></td>
+                  <th scope="row" className="mono"><Link href={`/transactions/${edge.id}`}>{edge.id}</Link><CopyButton value={edge.id} kind="transaction" /></th><td><TableTimestamp value={edge.ts} /></td>
+                  <td><AccountLink id={edge.source} copy /></td><td><AccountLink id={edge.target} copy /></td>
                   <td className="numeric">{decimal(edge.amount)}</td><td className="numeric"><Risk value={edge.prob} /></td>
                   <td><Label value={edge.is_laundering} /></td>
                 </tr>
