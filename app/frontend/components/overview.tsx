@@ -360,27 +360,6 @@ function ActivityReplay({ rows, end, loading }: { rows: ScoredTransaction[]; end
   );
 }
 
-// Panels follow the pointer with a soft light; Ring recall also tilts toward it, like a card held up to a lamp.
-function followPointer(event: PointerEvent<HTMLDivElement>, last: { current: HTMLElement | null }) {
-  const panel = (event.target as Element).closest<HTMLElement>(".overview-panel");
-  if (last.current && last.current !== panel) settle(last.current);
-  last.current = panel;
-  if (!panel || event.pointerType !== "mouse") return;
-  const box = panel.getBoundingClientRect();
-  const x = (event.clientX - box.left) / box.width;
-  const y = (event.clientY - box.top) / box.height;
-  panel.style.setProperty("--mx", `${x * 100}%`);
-  panel.style.setProperty("--my", `${y * 100}%`);
-  if (panel.classList.contains("recall-panel") && !matchMedia(motionQuery).matches) {
-    panel.style.setProperty("--ry", `${(x - .5) * 9}deg`);
-    panel.style.setProperty("--rx", `${(.5 - y) * 7}deg`);
-  }
-}
-
-function settle(panel: HTMLElement) {
-  panel.style.setProperty("--rx", "0deg");
-  panel.style.setProperty("--ry", "0deg");
-}
 
 export function OverviewPanels({ metrics, initial }: { metrics: Metrics; initial: OverviewResult }) {
   const dashboard = useDashboard();
@@ -403,7 +382,6 @@ export function OverviewPanels({ metrics, initial }: { metrics: Metrics; initial
     if (!loading && loaded.result.ok) confirmModel?.(model);
   }, [confirmModel, loaded.result.ok, loading, model]);
 
-  const lastPanel = useRef<HTMLElement | null>(null);
   const retry = () => setAttempt((value) => value + 1);
   if (!loaded.result.ok && !loading) return <Status kind="error" retry={retry}>{loaded.result.message}</Status>;
   if (!loaded.result.ok) return <Status kind="loading">Loading Overview…</Status>;
@@ -416,9 +394,7 @@ export function OverviewPanels({ metrics, initial }: { metrics: Metrics; initial
 
   return (
     <div className="overview-area" aria-busy={loading}>
-      <div className={`overview-grid${loading ? " overview-updating" : ""}`}
-        onPointerMove={(event) => followPointer(event, lastPanel)}
-        onPointerLeave={() => { if (lastPanel.current) settle(lastPanel.current); lastPanel.current = null; }}>
+      <div className={`overview-grid${loading ? " overview-updating" : ""}`}>
         <section className="glow-panel light-cobalt overview-panel volume-panel">
           <h2>Flagged volume</h2>
           <div className="overview-number"><AnimatedValue value={series.flagged_amount_usd} format={usd} /></div>

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode,
+  createContext, useContext, useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode,
 } from "react";
 import { getApi } from "../lib/api";
 import { count, modelName, timestamp } from "../lib/format";
@@ -23,6 +23,35 @@ export const useDashboard = () => useContext(DashboardContext);
 const modelOrder = ["multi_pna_eu", "mega_pna", "mega_pna_ens", "gbt_baseline"];
 const shortModel = (model: string) => model === "mega_pna_ens" ? "Ensemble" : modelName(model);
 
+// Cards pick up a light that follows the pointer and tilt toward it. Wide cards tilt less, so a full-width
+// table only leans slightly; the ring graph card stays flat because its canvas maps clicks by position.
+function followPointer(event: PointerEvent<HTMLElement>, last: { current: HTMLElement | null }) {
+  const panel = (event.target as Element).closest<HTMLElement>(".glow-panel");
+  if (last.current && last.current !== panel) settle(last.current);
+  last.current = panel;
+  if (!panel || event.pointerType !== "mouse") return;
+  const box = panel.getBoundingClientRect();
+  const x = (event.clientX - box.left) / box.width;
+  const y = (event.clientY - box.top) / box.height;
+  panel.style.setProperty("--mx", `${x * 100}%`);
+  panel.style.setProperty("--my", `${y * 100}%`);
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || panel.querySelector(".graph-frame")) return;
+  clearTimeout(flatten.get(panel));
+  panel.classList.add("tilting");
+  panel.style.setProperty("--ry", `${(x - .5) * 9 * Math.min(1, 340 / box.width)}deg`);
+  panel.style.setProperty("--rx", `${(.5 - y) * 7 * Math.min(1, 300 / box.height)}deg`);
+}
+
+// After the card has eased back to level, drop the 3D layer so its text renders crisp again.
+const flatten = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
+
+function settle(panel: HTMLElement) {
+  panel.style.setProperty("--rx", "0deg");
+  panel.style.setProperty("--ry", "0deg");
+  clearTimeout(flatten.get(panel));
+  flatten.set(panel, setTimeout(() => panel.classList.remove("tilting"), 560));
+}
+
 export function DashboardShell({ children, metrics, start, end }: {
   children: ReactNode;
   metrics: Metrics | null;
@@ -36,6 +65,7 @@ export function DashboardShell({ children, metrics, start, end }: {
   const [toast, setToast] = useState<{ model: string; id: number } | null>(null);
   const pending = useRef<string | null>(null);
   const toastId = useRef(0);
+  const lastPanel = useRef<HTMLElement | null>(null);
   const modelRuns = metrics?.models[defaultModel]?.runs;
   const runs = defaultModel === "mega_pna_ens" && !modelRuns?.length ? metrics?.models.mega_pna?.runs : modelRuns;
   const complete = runs?.filter((run) => run.status === "complete").length ?? 0;
@@ -84,7 +114,11 @@ export function DashboardShell({ children, metrics, start, end }: {
             </div>
           </div>
         </Navigation>
-        <main id="main" className="workspace" tabIndex={-1}>{children}</main>
+        <main id="main" className="workspace" tabIndex={-1}
+          onPointerMove={(event) => followPointer(event, lastPanel)}
+          onPointerLeave={() => { if (lastPanel.current) settle(lastPanel.current); lastPanel.current = null; }}>
+          {children}
+        </main>
       </div>
       <div className="toast-region" role="status">
         {toast && <div className="model-toast" key={toast.id}>

@@ -38,15 +38,22 @@
 .brand { gap: 7px; margin: 0 2px 28px; font-size: 17px; }
 .brand-mark { flex: 0 0 21px; width: 21px; height: 21px; padding: 3px; border-radius: 5px; background: var(--ink); }
 .brand-mark i { background: var(--inverse); }
-.rail nav { --nav-height: 30px; --nav-gap: 3px; position: relative; display: grid; gap: var(--nav-gap); }
+.rail nav { position: relative; display: grid; gap: 16px; }
+.nav-group { display: grid; gap: 2px; }
+.nav-label { padding: 0 11px 4px; color: var(--meta, var(--label)); font-size: 10px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; }
 .rail nav a {
   position: relative;
   display: flex;
   align-items: center;
-  height: var(--nav-height);
-  padding: 0 9px;
-  font-size: 12px;
+  gap: 9px;
+  height: 34px;
+  padding: 0 11px;
+  font-size: 13px;
 }
+.rail nav a svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; opacity: .75; transition: opacity 150ms, translate 220ms var(--ease-out); }
+.rail nav a:hover svg, .rail nav a[aria-current="page"] svg { opacity: 1; }
+.rail nav a:not([aria-current]):hover svg { translate: 2px 0; }
+.rail nav a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .rail nav a[aria-current="page"] { background: transparent; }
 .nav-pill, .model-pill {
   position: absolute;
@@ -58,7 +65,9 @@
   inset: 0 0 auto;
   height: var(--nav-height);
   box-shadow: 0 0 9px rgb(255 255 255 / 28%);
-  transform: translateY(calc(var(--active) * (var(--nav-height) + var(--nav-gap))));
+  width: var(--pill-w);
+  height: var(--pill-h);
+  transform: translate(var(--pill-x), var(--pill-y));
 }
 .rail-bottom { display: grid; gap: 10px; margin-top: auto; }
 .rail-footer { gap: 3px; margin: 0; padding: 7px 6px; border-radius: 11px; font-size: 9px; line-height: 1.2; }
@@ -403,7 +412,7 @@ button.copy-button {
   .histogram-track i { animation: scale-bars 550ms calc(180ms + var(--i) * 50ms) var(--ease-out) both; transition: height 650ms calc(var(--i) * 40ms) var(--ease-out), filter 200ms; }
   .pattern-track i { animation: scale-track 620ms calc(240ms + var(--i) * 80ms) var(--ease-out) both; transition: width 650ms calc(var(--i) * 60ms) var(--ease-out), filter 200ms; }
   .overview-skeleton { animation: area-in 220ms 380ms var(--ease-out) both; }
-  .recall-panel { transition: --rx 520ms var(--ease-out), --ry 520ms var(--ease-out), --spot 350ms var(--ease-out), --lit 450ms var(--ease-out); }
+  .workspace .glow-panel { transition: --rx 520ms var(--ease-out), --ry 520ms var(--ease-out), --spot 350ms var(--ease-out), --lit 450ms var(--ease-out); }
   .series-guide, .series-dot, .series-tip { transition: left 110ms var(--ease-out), top 110ms var(--ease-out); }
   .series-scrub { animation: area-in 160ms var(--ease-out) both; }
   .histogram-count { transition: opacity 180ms var(--ease-out), translate 220ms var(--ease-out), bottom 650ms var(--ease-out); }
@@ -437,11 +446,13 @@ button.copy-button {
 }
 @media (max-width: 899px) {
   .shell { grid-template-columns: 1fr; width: calc(100% - 32px); padding: 24px 0 36px; }
-  .rail { min-height: 0; padding: 10px; }
+  .rail { position: relative; top: auto; min-height: 0; padding: 10px; }
   .brand { margin-bottom: 8px; }
-  .rail nav { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; }
+  .rail nav { display: flex; gap: 0; }
+  .nav-group { display: contents; }
+  .nav-label { display: none; }
+  .rail nav a { flex: 1; }
   .rail nav a { justify-content: center; text-align: center; padding: 0 2px; }
-  .nav-pill { width: 20%; transform: translateX(calc(100% * var(--active))); }
   .rail-bottom { display: none; }
 }
 @media (max-width: 700px) {
@@ -471,11 +482,12 @@ button.copy-button {
 }
 
 /* Pointer light, tilt and chart scrubbing. */
-.overview-panel { transition: --spot 350ms var(--ease-out), --lit 450ms var(--ease-out); }
-.recall-panel { transform: perspective(900px) rotateX(var(--rx)) rotateY(var(--ry)); }
+.workspace .glow-panel { transition: --spot 350ms var(--ease-out), --lit 450ms var(--ease-out); }
+.workspace .glow-panel.tilting { transform: perspective(1100px) rotateX(var(--rx)) rotateY(var(--ry)); }
 .gauge-fill { transition: filter 400ms var(--ease-out); }
 @media (hover: hover) and (pointer: fine) {
-  .overview-panel:hover { --spot: 1; --lit: .96; }
+  .workspace .glow-panel:hover { --spot: 1; }
+  .overview-panel:hover { --lit: .96; }
   .activity-panel:hover { --lit: .72; }
   .recall-panel:hover .gauge-fill { filter: drop-shadow(0 0 10px #34dfa3c8); }
   .histogram li:hover .histogram-track i { filter: drop-shadow(0 0 9px #ffe5cfd0) brightness(1.04); }
@@ -549,7 +561,6 @@ button.copy-button {
     --overview-top: max(235px, calc(var(--overview-fill) * .44));
     --overview-bottom: max(300px, calc(var(--overview-fill) * .56));
   }
-  .rail { min-height: calc(59px + var(--overview-top) + var(--overview-bottom) + var(--gutter)); }
   .transfer-series { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   .series-frame { flex: 1; min-height: 88px; }
   .series-plot { height: 100%; }
@@ -567,4 +578,30 @@ button.copy-button {
 @media (min-width: 2200px) and (min-height: 1150px) { :root { --z: 1.5; } }
 @media (min-width: 900px) {
   .shell { zoom: var(--z, 1); }
+}
+
+/* The page lives inside the rail's height: rail and workspace share one window-tall frame, and long pages
+   scroll inside the workspace while the rail stays put. */
+@media (min-width: 900px) {
+  .shell {
+    grid-template-columns: clamp(176px, 11.5vw, 214px) minmax(0, 1fr);
+    height: calc(100dvh / var(--z, 1));
+    min-height: 0;
+    padding-bottom: 0;
+  }
+  .rail { position: relative; top: auto; align-self: start; height: calc(100% - var(--edge-space)); min-height: 0; overflow-y: auto; padding: 20px 12px 14px; }
+  .workspace {
+    height: 100%;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #ffffff2a transparent;
+    margin: 0 calc(-1 * var(--edge-space)) 0 -12px;
+    padding: 0 var(--edge-space) var(--edge-space) 12px;
+  }
+  .brand { margin: 0 6px 26px; font-size: 19px; }
+  .rail-footer, .rail-footer strong { font-size: 10px; }
+  .rail-footer { padding: 9px 10px; }
+  .rail-profile, .rail-profile small { font-size: 10px; }
 }
