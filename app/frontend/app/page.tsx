@@ -1,23 +1,29 @@
+import type { CSSProperties } from "react";
 import Link from "next/link";
 import { ServerError } from "../components/server-error";
 import { PageHeader, Status, Table } from "../components/ui";
-import { getApi } from "../lib/api";
-import { count, meanAndStd, metricModelName, modelName, percent, publishedLink, timestamp } from "../lib/format";
+import { count, decimal, meanAndStd, metricModelName, modelName, percent, publishedLink, timestamp } from "../lib/format";
+import { getMetrics } from "../lib/metrics";
 import type { Metrics } from "../lib/types";
 
 function MetricStrip({ data }: { data: Metrics }) {
   return (
-    <section aria-labelledby="headline">
+    <section className="overview-section" aria-labelledby="headline">
       <h2 id="headline">Argmax test F1</h2>
       <div className="metric-strip">
         {Object.entries(data.models).map(([key, model]) => {
           const published = data.published[key];
           return (
-            <div key={key} className="metric">
-              <h3>{metricModelName(key, model.n_seeds)}</h3>
-              <div className="metric-value mono">{meanAndStd(model.f1_argmax_mean, key === "mega_pna_ens" ? null : model.f1_argmax_std)}</div>
+            <article key={key} className="glow-panel light-cobalt metric">
+              <h3>{modelName(key)}</h3>
+              <div className="metric-figure">
+                <span className="metric-value mono">{decimal(model.f1_argmax_mean)}</span>
+                {key !== "mega_pna_ens" && model.f1_argmax_std !== null && (
+                  <span className="metric-spread mono">± {decimal(model.f1_argmax_std)}</span>
+                )}
+              </div>
               <div className="seed-status">
-                <span><span className="mono">{model.n_seeds}</span> {model.n_seeds === 1 ? "seed" : "seeds"}</span>
+                <span>{key === "mega_pna_ens" && "Mean of "}<span className="mono">{model.n_seeds}</span> {model.n_seeds === 1 ? "seed" : "seeds"}</span>
                 {model.preliminary && <span className="badge">Preliminary</span>}
               </div>
               {published && key !== "mega_pna_ens" && (
@@ -28,7 +34,7 @@ function MetricStrip({ data }: { data: Metrics }) {
                     : <span>{published.source}</span>}
                 </div>
               )}
-            </div>
+            </article>
           );
         })}
       </div>
@@ -36,9 +42,49 @@ function MetricStrip({ data }: { data: Metrics }) {
   );
 }
 
+function DetectionSummary({ data }: { data: Metrics }) {
+  const flagged = data.flags_by_model[data.default_model];
+  const recall = data.rings.A;
+  const gauge = { "--ratio": `${recall.value * 100}%` } as CSSProperties;
+  return (
+    <section className="overview-section" aria-labelledby="detection-summary">
+      <h2 id="detection-summary">Detection summary</h2>
+      <div className="metric-strip detection-strip">
+        {flagged && (
+          <article className="glow-panel light-coral metric">
+            <h3>Flagged transactions</h3>
+            <p className="metric-value mono">{count(flagged.flagged)}</p>
+            <p className="metric-caption">Validation threshold</p>
+          </article>
+        )}
+        <article className="glow-panel light-ember metric">
+          <h3>Alerted accounts</h3>
+          <p className="metric-value mono">{count(recall.budget)}</p>
+          <p className="metric-caption">Top 1% by risk</p>
+        </article>
+        <article className="glow-panel light-iris metric">
+          <h3>Detected rings</h3>
+          <p className="metric-value mono">{count(data.n_detected_rings)}</p>
+          <p className="metric-caption"><Link href="/rings">View rings →</Link></p>
+        </article>
+        <article className="glow-panel light-emerald metric">
+          <h3>Ring recall</h3>
+          {recall.n_evaluable > 0 ? (
+            <div className="recall-figure">
+              <span className="metric-value mono">{percent(recall.value)}</span>
+              <span className="recall-gauge" style={gauge} aria-hidden="true" />
+            </div>
+          ) : <p className="metric-value mono">{percent(recall.value)}</p>}
+          <p className="metric-caption"><span className="mono">{count(recall.n_caught)} / {count(recall.n_evaluable)}</span> caught · <span className="nowrap">Recipe A</span></p>
+        </article>
+      </div>
+    </section>
+  );
+}
+
 function Comparison({ data }: { data: Metrics }) {
   return (
-    <section aria-labelledby="comparison">
+    <section className="glow-panel light-cobalt panel" aria-labelledby="comparison">
       <h2 id="comparison">Model comparison</h2>
       <Table label="Model comparison">
         <thead><tr>
@@ -51,7 +97,7 @@ function Comparison({ data }: { data: Metrics }) {
           {Object.entries(data.models).map(([key, model]) => (
             <tr key={key}>
               <th scope="row">{metricModelName(key, model.n_seeds)}</th>
-              <td className="numeric">{percent(model.precision_mean)}</td>
+              <td className="numeric positive">{percent(model.precision_mean)}</td>
               <td className="numeric">{percent(model.recall_mean)}</td>
               <td className="numeric">{percent(model.pr_auc_mean)}</td>
               <td className="numeric">{percent(model.threshold)} <span className="muted">· {model.threshold_source === "val" ? "Validation" : model.threshold_source}</span></td>
@@ -85,7 +131,7 @@ function Comparison({ data }: { data: Metrics }) {
 function RingEvaluation({ data }: { data: Metrics }) {
   const recipes = ["A", "B"] as const;
   return (
-    <section aria-labelledby="evaluation">
+    <section className="glow-panel light-iris panel" aria-labelledby="evaluation">
       <h2 id="evaluation">Ring detection</h2>
       <p className="section-note">Recipes A and B use different criteria and their recall values cannot be compared directly.</p>
       <Table label="Ring detection evaluation">
@@ -100,7 +146,7 @@ function RingEvaluation({ data }: { data: Metrics }) {
               <tr key={key}>
                 <th scope="row">Recipe {recipe}</th><td>{result.criterion}</td>
                 <td>{result.tail_included ? "With tail" : "Without tail"}</td>
-                <td className="numeric">{count(result.n_caught)} / {count(result.n_evaluable)}</td>
+                <td className="numeric"><span className="positive">{count(result.n_caught)}</span> / {count(result.n_evaluable)}</td>
                 <td className="numeric">{count(result.budget)} <span className="muted">{recipe === "A" ? "account" : "edge"}{result.budget !== 1 && "s"}</span></td>
               </tr>
             );
@@ -108,7 +154,7 @@ function RingEvaluation({ data }: { data: Metrics }) {
         </tbody>
       </Table>
       <dl className="inline-facts">
-        <div><dt>Account precision at 1%</dt><dd className="mono">{percent(data.rings.account_precision_at_1pct)}</dd></div>
+        <div><dt>Account precision at 1%</dt><dd className="mono positive">{percent(data.rings.account_precision_at_1pct)}</dd></div>
         <div><dt>Patterns in source data</dt><dd className="mono">{count(data.rings.n_patterns_total)}</dd></div>
         <div><dt>Tail cutoff (UTC)</dt><dd className="mono">{timestamp(data.tail_cutoff_ts)}</dd></div>
       </dl>
@@ -118,7 +164,7 @@ function RingEvaluation({ data }: { data: Metrics }) {
 
 function DetectionCounts({ data }: { data: Metrics }) {
   return (
-    <section aria-labelledby="counts">
+    <section className="glow-panel light-coral panel" aria-labelledby="counts">
       <div className="section-heading">
         <h2 id="counts">Flagged transactions</h2>
         <Link href="/rings"><span className="mono">{count(data.n_detected_rings)}</span> detected rings →</Link>
@@ -137,16 +183,19 @@ function DetectionCounts({ data }: { data: Metrics }) {
 }
 
 export default async function Overview() {
-  const result = await getApi("/metrics");
+  const result = await getMetrics();
   return (
     <>
-      <PageHeader title="Overview">Transaction classification and ring detection on AMLworld HI-Small.</PageHeader>
+      <PageHeader title="Overview">
+        AMLworld HI-Small
+        {result.ok && <> · <Link href="/accounts">Accounts</Link> and <Link href="/rings">rings</Link> use <strong>{modelName(result.data.default_model)}</strong>.</>}
+      </PageHeader>
       {!result.ok ? <ServerError message={result.message} /> : !Object.keys(result.data.models).length ? (
         <Status>No model metrics are available.</Status>
       ) : (
         <>
-          <p className="source-line">The <Link href="/accounts">account</Link> and <Link href="/rings">ring</Link> views use <strong>{modelName(result.data.default_model)}</strong>.</p>
           <MetricStrip data={result.data} />
+          <DetectionSummary data={result.data} />
           <Comparison data={result.data} />
           <RingEvaluation data={result.data} />
           <DetectionCounts data={result.data} />

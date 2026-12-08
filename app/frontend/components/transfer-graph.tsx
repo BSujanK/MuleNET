@@ -3,7 +3,7 @@
 import cytoscape, { type Core, type EventObject } from "cytoscape";
 import dagre, { type DagreLayoutOptions } from "cytoscape-dagre";
 import { useEffect, useRef, useState } from "react";
-import { decimal, percent, timestamp } from "../lib/format";
+import { decimal, percent, riskColor, timestamp } from "../lib/format";
 import type { RingEdge, RingNode } from "../lib/types";
 import { Status } from "./ui";
 
@@ -14,12 +14,6 @@ export type GraphNode = Omit<RingNode, "risk" | "label_touch"> & {
   label_touch: number | null;
 };
 export type GraphEdge = RingEdge & { currency?: string };
-
-function edgeColor(probability: number | null) {
-  if (probability === null) return "#797772";
-  const lightness = 59 - Math.max(0, Math.min(1, probability)) * 25;
-  return `hsl(348, 48%, ${lightness}%)`;
-}
 
 const directedLayout: DagreLayoutOptions = {
   name: "dagre", rankDir: "LR", rankSep: 135, nodeSep: 48,
@@ -52,7 +46,7 @@ export function TransferGraph({
           ...edges.map((edge) => ({
             data: {
               id: `transfer-${edge.id}`,
-              source: edge.source, target: edge.target, color: edgeColor(edge.prob), record: edge,
+              source: edge.source, target: edge.target, color: edge.prob === null ? "#92908d" : riskColor(edge.prob), record: edge,
             },
             classes: edge.is_laundering ? "known-edge" : "",
           })),
@@ -70,12 +64,13 @@ export function TransferGraph({
               label: "data(label)",
               "font-family": `${getComputedStyle(element).getPropertyValue("--font-mono")}, monospace`,
               "font-size": 11,
-              color: "#1C1C1A", "background-color": "#FAFAF7",
-              "border-color": "#474641", "border-width": 1.5,
+              color: "#fbfaf8", "background-color": "#1d162c",
+              "border-color": "#c5b2ff", "border-width": 1.5,
+              "text-outline-color": "#050505", "text-outline-width": 1.5,
               "text-valign": "bottom", "text-margin-y": 7,
             },
           },
-          { selector: "node.center", style: { "border-width": 3 } },
+          { selector: "node.center", style: { "border-color": "#fbfaf8", "border-width": 3 } },
           {
             selector: "edge",
             style: {
@@ -88,6 +83,9 @@ export function TransferGraph({
       });
       core.current = graph;
       graph.fit(undefined, 38);
+      void document.fonts.ready.then(() => {
+        if (!graph?.destroyed()) graph?.forceRender();
+      });
       graph.on("mouseover tap", "node, edge", (event: EventObject) => {
         const target = event.target;
         const position = event.renderedPosition;
@@ -158,19 +156,19 @@ export function TransferGraph({
             {tooltip && (
               <div className="graph-tooltip" role="tooltip" style={{ left: tooltip.left, top: tooltip.top }}>
                 <strong className="mono">{tooltip.title}</strong>
-                {tooltip.lines.map((line) => <span key={line}>{line}</span>)}
+                {tooltip.lines.map((line) => <span className="mono" key={line}>{line}</span>)}
               </div>
             )}
           </div>
           <div className="graph-controls">
             <div className="graph-legend">
               <span><i className="legend-node" aria-hidden="true" /> Larger node means higher risk</span>
-              <span><i className="legend-score" aria-hidden="true" /> Darker edge means higher probability</span>
+              <span><i className="legend-score" aria-hidden="true" /> Amber to coral as probability rises</span>
               <span><i className="legend-dashed" aria-hidden="true" /> Known laundering</span>
             </div>
             <div className="button-group" role="group" aria-label="Graph zoom">
-              <button type="button" onClick={() => zoom(1 / 1.3)} aria-label="Zoom out">−</button>
-              <button type="button" onClick={() => zoom(1.3)} aria-label="Zoom in">+</button>
+              <button type="button" onClick={() => zoom(1 / 1.3)}>Zoom out</button>
+              <button type="button" onClick={() => zoom(1.3)}>Zoom in</button>
               <button type="button" onClick={() => core.current?.fit(undefined, 38)}>Fit graph</button>
             </div>
           </div>

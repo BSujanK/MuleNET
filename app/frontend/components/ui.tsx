@@ -1,12 +1,15 @@
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
-import { percent } from "../lib/format";
+import { percent, riskColor, timestamp } from "../lib/format";
 
-export function PageHeader({ title, children }: { title: ReactNode; children?: ReactNode }) {
+export function PageHeader({ title, children, actions }: { title: ReactNode; children?: ReactNode; actions?: ReactNode }) {
   return (
     <header className="page-header">
-      <h1>{title}</h1>
-      {children && <p>{children}</p>}
+      <div>
+        <h1>{title}</h1>
+        {children && <p>{children}</p>}
+      </div>
+      {actions}
     </header>
   );
 }
@@ -30,10 +33,18 @@ export function Table({ label, children }: { label: string; children: ReactNode 
   );
 }
 
+export function TableTimestamp({ value }: { value: number }) {
+  const [date, time] = timestamp(value).split(" ");
+  return (
+    <time className="table-timestamp mono" dateTime={`${date}T${time}Z`}>
+      <span>{date}</span>{" "}<span>{time}</span>
+    </time>
+  );
+}
+
 export function Risk({ value }: { value: number | null }) {
   if (value === null) return <span className="muted">—</span>;
-  const color = value >= 0.8 ? "#D1495B" : value >= 0.5 ? "#DF8653" : "#F2C14E";
-  const style = { "--risk-color": color, "--risk-width": `${Math.max(0, Math.min(value, 1)) * 100}%` } as CSSProperties;
+  const style = { "--risk-color": riskColor(value), "--risk-width": `${Math.max(0, Math.min(value, 1)) * 100}%` } as CSSProperties;
   return <span className="risk" style={style}><i aria-hidden="true" />{percent(value)}</span>;
 }
 
@@ -46,5 +57,5 @@ export function AccountLink({ id }: { id: string }) {
 }
 
 export function RingLink({ id }: { id: number }) {
-  return <Link href={`/rings/${id}`}>Ring <span className="mono">{id}</span></Link>;
+  return <Link className="nowrap" href={`/rings/${id}`}>Ring <span className="mono">{id}</span></Link>;
 }

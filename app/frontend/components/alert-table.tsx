@@ -5,7 +5,7 @@ import { decimal, modelName, timestamp } from "../lib/format";
 import { useApi, useCursorList } from "../lib/use-api";
 import { AlertFilters } from "./alert-filters";
 import { Pagination } from "./pagination";
-import { AccountLink, Label, Risk, Status, Table } from "./ui";
+import { AccountLink, Label, Risk, Status, Table, TableTimestamp } from "./ui";
 
 function TransactionPanel({ id, close }: { id: number; close: () => void }) {
   const { result, retry } = useApi(`/transactions/${id}` as const);
@@ -15,7 +15,7 @@ function TransactionPanel({ id, close }: { id: number; close: () => void }) {
 
   return (
     <aside
-      className="transaction-panel"
+      className="glow-panel light-coral panel transaction-panel"
       aria-labelledby="transaction-heading"
       onKeyDown={(event) => { if (event.key === "Escape") close(); }}
     >
@@ -70,7 +70,7 @@ export function AlertTable({
   }
 
   return (
-    <>
+    <div className="glow-panel light-coral panel">
       <AlertFilters models={models} defaultModel={defaultModel} formats={formats} onApply={(filters) => {
         setSelected(null);
         updateFilters(filters);
@@ -94,7 +94,7 @@ export function AlertTable({
                     onClick={(event) => { trigger.current = event.currentTarget; setSelected(tx.edge_id); }}
                   >{tx.edge_id}</button></th>
                   <td className="numeric"><Risk value={tx.prob} /></td>
-                  <td className="mono nowrap">{timestamp(tx.ts)}</td>
+                  <td><TableTimestamp value={tx.ts} /></td>
                   <td><AccountLink id={`${tx.from_bank}:${tx.from_acct}`} /></td>
                   <td><AccountLink id={`${tx.to_bank}:${tx.to_acct}`} /></td>
                   <td className="numeric nowrap">{decimal(tx.amount_paid)} <span className="unit">{tx.pay_cur}</span></td>
@@ -111,6 +111,6 @@ export function AlertTable({
         </div>
         {selected !== null && <TransactionPanel id={selected} close={close} />}
       </div>
-    </>
+    </div>
   );
 }

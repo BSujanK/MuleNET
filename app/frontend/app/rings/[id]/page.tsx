@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ServerError } from "../../../components/server-error";
 import { TransferGraph } from "../../../components/transfer-graph";
-import { AccountLink, Label, PageHeader, Risk, Status, Table } from "../../../components/ui";
+import { AccountLink, Label, PageHeader, Risk, Status, Table, TableTimestamp } from "../../../components/ui";
 import { getApi } from "../../../lib/api";
 import { count, decimal, percent, timestamp } from "../../../lib/format";
 import type { RingDetail } from "../../../lib/types";
@@ -15,7 +15,9 @@ export default async function RingPage({ params }: { params: Promise<{ id: strin
   return (
     <>
       <div className="breadcrumb"><Link href="/rings">← Rings</Link></div>
-      <PageHeader title={<>Ring <span className="mono">{id}</span></>} />
+      <PageHeader title={<>Ring <span className="mono">{id}</span></>}>
+        {result.ok && <>Active from <span className="mono">{timestamp(result.data.ring.first_ts)}</span> to <span className="mono">{timestamp(result.data.ring.last_ts)}</span> UTC.</>}
+      </PageHeader>
       {!result.ok ? (
         result.status === 404 || result.status === 400
           ? <Status>No ring matches this ID.</Status>
@@ -30,7 +32,7 @@ function RingExplorer({ detail }: { detail: RingDetail }) {
   const knownCount = edges.filter((edge) => edge.is_laundering).length;
   return (
     <>
-      <dl className="inline-facts overview-facts">
+      <dl className="glow-panel light-iris panel inline-facts overview-facts">
         <div><dt>Matched pattern</dt><dd>{ring.matched_type ?? "Unmatched"}</dd></div>
         <div><dt>Overlap</dt><dd className="mono">{percent(ring.overlap)}</dd></div>
         <div><dt>Account count</dt><dd className="mono">{count(ring.n_accounts)}</dd></div>
@@ -38,8 +40,7 @@ function RingExplorer({ detail }: { detail: RingDetail }) {
         <div><dt>Maximum risk</dt><dd><Risk value={ring.max_risk} /></dd></div>
         {ring.total_amount_usd !== null && <div><dt>Total amount (USD)</dt><dd className="mono">{decimal(ring.total_amount_usd)}</dd></div>}
       </dl>
-      <p className="source-line">Active from <span className="mono">{timestamp(ring.first_ts)}</span> to <span className="mono">{timestamp(ring.last_ts)}</span> UTC.</p>
-      <section aria-labelledby="ring-graph">
+      <section className="glow-panel light-iris panel" aria-labelledby="ring-graph">
         <h2 id="ring-graph">Transfer network</h2>
         <TransferGraph
           nodes={nodes}
@@ -48,7 +49,7 @@ function RingExplorer({ detail }: { detail: RingDetail }) {
           summary={`Showing ${count(nodes.length)}${detail.truncated ? ` of ${count(detail.n_nodes_total)}` : ""} accounts and ${count(edges.length)} directed transfers. ${count(knownCount)} shown transfers have a known laundering label.`}
         />
       </section>
-      <section aria-labelledby="records">
+      <section className="glow-panel light-iris panel" aria-labelledby="records">
         <h2 id="records">Network records</h2>
         <details className="records">
           <summary>Accounts <span className="mono">({count(nodes.length)})</span></summary>
@@ -74,7 +75,7 @@ function RingExplorer({ detail }: { detail: RingDetail }) {
               </tr></thead>
               <tbody>{edges.map((edge) => (
                 <tr key={edge.id}>
-                  <th scope="row" className="mono">{edge.id}</th><td className="mono nowrap">{timestamp(edge.ts)}</td>
+                  <th scope="row" className="mono">{edge.id}</th><td><TableTimestamp value={edge.ts} /></td>
                   <td><AccountLink id={edge.source} /></td><td><AccountLink id={edge.target} /></td>
                   <td className="numeric">{decimal(edge.amount)}</td><td className="numeric"><Risk value={edge.prob} /></td>
                   <td><Label value={edge.is_laundering} /></td>

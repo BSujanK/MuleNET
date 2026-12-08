@@ -1,19 +1,21 @@
 import type { Metadata } from "next";
 import { ServerError } from "../../components/server-error";
 import { PageHeader, Status, Table } from "../../components/ui";
-import { getApi } from "../../lib/api";
 import { count, meanAndStd, metricModelName, modelName, publishedLink } from "../../lib/format";
+import { getMetrics } from "../../lib/metrics";
 
 export const metadata: Metadata = { title: "Model card" };
 
 export default async function ModelCard() {
-  const result = await getApi("/metrics");
+  const result = await getMetrics();
   const models = result.ok ? Object.entries(result.data.models) : [];
   const published = result.ok ? Object.entries(result.data.published) : [];
   return (
     <>
-      <PageHeader title="Model card">Architecture, training protocol and evaluation limits.</PageHeader>
-      <section aria-labelledby="architectures">
+      <PageHeader title="Model card">
+        {result.ok ? <>Default model · <strong>{modelName(result.data.default_model)}</strong></> : "Architecture, training protocol and evaluation limits."}
+      </PageHeader>
+      <section className="glow-panel light-cobalt panel" aria-labelledby="architectures">
         <h2 id="architectures">Architectures</h2>
         <div className="prose-grid">
           <article>
@@ -28,7 +30,7 @@ export default async function ModelCard() {
           </article>
         </div>
       </section>
-      <section aria-labelledby="training">
+      <section className="glow-panel light-cobalt panel" aria-labelledby="training">
         <h2 id="training">Training and evaluation</h2>
         <div className="prose">
           <p>The temporal split assigns the earliest <span className="mono">60%</span> of data to training, the next <span className="mono">20%</span> to validation and the final <span className="mono">20%</span> to test. The headline metric is minority-class test F1 using argmax. The tuned decision threshold is chosen on validation and evaluated separately on test.</p>
@@ -44,7 +46,7 @@ export default async function ModelCard() {
           </dl>
         ) : <Status>No training runs are available.</Status>}
       </section>
-      <section aria-labelledby="benchmark">
+      <section className="glow-panel light-cobalt panel" aria-labelledby="benchmark">
         <h2 id="benchmark">Published comparison</h2>
         {published.length ? (
           <Table label="Published comparison">
@@ -58,10 +60,12 @@ export default async function ModelCard() {
           </Table>
         ) : <Status>{result.ok ? "No published benchmarks are recorded." : "Published benchmarks are unavailable while the API is offline."}</Status>}
       </section>
-      <section className="prose" aria-labelledby="limits">
+      <section className="glow-panel light-cobalt panel" aria-labelledby="limits">
         <h2 id="limits">Limitations</h2>
-        <p>AMLworld is synthetic. Results here cover HI-Small only, and performance on real transactions or other AMLworld subsets remains unmeasured in this evaluation.</p>
-        <p>The ensemble averages probabilities across eligible MEGA-PNA seeds. Its test F1 is reported separately from the mean and standard deviation of the single-seed test scores.</p>
+        <div className="prose">
+          <p>AMLworld is synthetic. Results here cover HI-Small only, and performance on real transactions or other AMLworld subsets remains unmeasured in this evaluation.</p>
+          <p>The ensemble averages probabilities across eligible MEGA-PNA seeds. Its test F1 is reported separately from the mean and standard deviation of the single-seed test scores.</p>
+        </div>
       </section>
     </>
   );

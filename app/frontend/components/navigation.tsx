@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import type { ReactNode } from "react";
 
 const sections = [
   ["/", "Overview"],
@@ -11,10 +12,10 @@ const sections = [
   ["/model", "Model card"],
 ] as const;
 
-export function Navigation() {
+export function Navigation({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   return (
-    <aside className="rail">
+    <aside className="rail glow-panel light-cobalt">
       <div className="brand">
         <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
         <span>MuleNet</span>
@@ -25,10 +26,7 @@ export function Navigation() {
           return <Link key={href} href={href} aria-current={active ? "page" : undefined}>{label}</Link>;
         })}
       </nav>
-      <div className="rail-footer">
-        <span>Dataset</span>
-        <strong>AMLworld HI-Small</strong>
-      </div>
+      {children}
     </aside>
   );
 }
