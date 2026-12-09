@@ -1,1 +1,1 @@
-Kaggle run generation: make_kernels.py builds one kernel folder per run from runs.yaml, and bootstrap.sh builds the training environment.
+Kaggle scripts. `calibrate.py` times a short run and saves the preprocessed graph as `processed_cache`. `train.py` is the training script: copy it, fill in `__COMMIT__` and `__WALL_HOURS__`, set `OWNER`, `JOBS` and `RESUME`, and push it with the Kaggle CLI. It builds its environment itself, and attaches only the public AMLworld dataset.

@@ -10,3 +10,6 @@ artifacts/*.parquet
 *.ckpt
 .env
 kaggle.json
+
+# Agent task briefs stay local
+docs/*-task.md
