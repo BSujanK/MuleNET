@@ -1,8 +1,9 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import ModelCard from "../app/model/page";
-import { getMetrics } from "../lib/metrics";
+import { getEarlySummary, getMetrics } from "../lib/metrics";
 import type { Metrics, ModelMetrics, RingRecall } from "../lib/types";
+import { summary } from "./early-fixtures";
 
 vi.mock("../lib/metrics");
 afterEach(cleanup);
@@ -37,6 +38,7 @@ const metrics = {
 
 async function renderCard() {
   vi.mocked(getMetrics).mockResolvedValue({ ok: true, data: metrics });
+  vi.mocked(getEarlySummary).mockResolvedValue({ ok: true, data: summary });
   render(await ModelCard());
 }
 
@@ -63,4 +65,24 @@ test("names the MEGA-PNA published row after the paper", async () => {
   await renderCard();
   const row = within(screen.getByRole("table", { name: "Published comparison" })).getAllByRole("row")[1];
   expect(within(row).getByRole("rowheader").textContent).toBe("MEGA-PNA (best GNN in the MEGA paper)");
+});
+
+test("lists the early-warning model's scores and its ten strongest features", async () => {
+  await renderCard();
+  const scores = within(screen.getByRole("table", { name: "Early-warning model results on the test days" })).getAllByRole("row")[1];
+  expect(within(scores).getAllByRole("cell").map((cell) => cell.textContent))
+    .toEqual(["52.40", "47.10", "58.90", "0.61", "0.46", "0.52", "0.31", "0.12"]);
+  const features = within(screen.getByRole("table", { name: "Early-warning features by gain share" })).getAllByRole("row").slice(1);
+  expect(features).toHaveLength(10);
+  expect(within(features[0]).getByRole("rowheader").textContent).toBe("Feature 0");
+  expect(screen.getByText(/only uses transfers that happened before each scored transfer/)).toBeTruthy();
+});
+
+test("explains how to build the early-warning artifacts when they are missing and keeps the other sections", async () => {
+  vi.mocked(getMetrics).mockResolvedValue({ ok: true, data: metrics });
+  vi.mocked(getEarlySummary).mockResolvedValue({ ok: false, status: 404, code: "early_unavailable", message: "missing" });
+  render(await ModelCard());
+  const section = screen.getByRole("region", { name: "Early-warning model" });
+  expect(section.textContent).toContain("Early-warning artifacts have not been built.");
+  expect(screen.getByRole("table", { name: "Ring recall" })).toBeTruthy();
 });
