@@ -22,7 +22,7 @@ export function useApi<T extends Endpoint>(endpoint: T, query = "") {
   };
 }
 
-export function useCursorList<T extends "/transactions" | "/accounts" | "/rings">(
+export function useCursorList<T extends "/transactions" | "/accounts" | "/rings" | "/early/rings">(
   endpoint: T, initialFilters: Record<string, string>,
 ) {
   const [filters, setFilters] = useState(initialFilters);
