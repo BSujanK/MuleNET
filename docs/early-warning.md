@@ -23,9 +23,9 @@ Two facts from this repo shape the design:
 
 | # | Feature | Where |
 |---|---|---|
-| F1 | Causal transaction features: per-account velocity over 6 h, 24 h and 72 h windows, fan-in, fan-out, pass-through, delay since the sender last received money, account age, pair history, reciprocal transfers, three-account cycle closure, and scatter-gather shared-intermediary counts. Each transfer's features use only transfers at or before its own minute. | `ml/early/features.py` |
+| F1 | Causal transaction features: per-account velocity over 6 h, 24 h and 72 h windows, fan-in, fan-out, pass-through, delay since the sender or receiver last received money, pair history, reciprocal transfers, three-account cycle closure, scatter-gather shared-intermediary counts, amount, payment format and currency. Each transfer's features use only the transfer itself and transfers from earlier minutes (§3). | `ml/early/features.py` |
 | F2 | Early-warning model: LightGBM on the features, trained on train days, early-stopped on validation days, threshold tuned on validation F1. CPU only. | `ml/early/model.py` |
-| F3 | Context rule: a transfer whose score is below the threshold but above a lower one is alerted when either account had an alert in the previous 72 hours. The lower threshold is tuned on validation. | `ml/early/model.py` |
+| F3 | Context rule: a transfer whose score is below the threshold but above a lower one is alerted when either account had an alert in the 72 hours before its minute. The lower threshold is tuned on validation. | `ml/early/model.py` |
 | F4 | Reasons: the top three feature contributions (LightGBM `pred_contrib`) for every alerted transfer, with a plain-language label. | `ml/early/model.py` |
 | F5 | Earliness benchmark: a time-ordered replay that records, for each pattern, when it was first alerted and how much of it had happened by then. | `ml/early/replay.py` |
 | F6 | Early rings: connected groups of alerted transfers in the test window, with their growth over time. | `ml/early/rings.py` |
@@ -43,10 +43,15 @@ per-node memory such as TGN is only needed if hourly re-scoring is too slow (ran
 **Split.** The same days as the GNNs: train 1–6 Sep, validation 7–8 Sep, test 9–18 Sep, taken from the `split`
 column of `transactions.parquet`. The tail is `in_tail` (from 11 Sep 00:00 UTC).
 
+**Same minute.** AMLworld timestamps are whole minutes and do not order the transfers inside a minute. A transfer's
+features therefore see the transfer itself and transfers from earlier minutes, never another transfer of the same
+minute; the context rule does the same with alerts. `--same-minute` builds the variant that sees the whole minute, as an
+ablation (results in `docs/results.md`).
+
 **Amounts.** USD-equivalent: `amount_paid` times the currency's median `amount_recv / amount_paid` over train-day
 transfers received in US dollars. Bitcoin and every other currency in the data have such transfers.
 
-**Hubs.** Accounts with more than 1,000 transfers in the whole data set. They keep their velocity features but are
+**Hubs.** Accounts with more than 1,000 transfers in the train days. They keep their velocity features but are
 left out of the two-hop features, the rings and the watchlist, so one busy account cannot join unrelated groups.
 
 **Scorers.**
@@ -54,11 +59,12 @@ left out of the two-hop features, the rings and the watchlist, so one busy accou
 | Scorer | Causal | Alert rule |
 |---|---|---|
 | `early_gbt` | yes | prob ≥ validation threshold |
-| `early_ctx` | yes | `early_gbt`, or prob ≥ lower threshold with an alert on either account in the previous 72 h |
+| `early_ctx` | yes | `early_gbt`, or prob ≥ lower threshold with an alert on either account in the 72 h before its minute |
 | `mega_pna_ens` | no | the GNN ensemble's `flagged` column; scores used the whole test window, so its earliness is an upper bound |
 
 **Cadences.** When an alert reaches an analyst: `realtime` (the transfer's own minute), `hourly` (end of the hour),
-`daily` (next 00:00 UTC), `end_of_window` (the last test timestamp, today's batch behaviour).
+`daily` (next 00:00 UTC), `end_of_window` (the last test timestamp, today's batch behaviour). Hourly and daily
+delivery never fall after the end of the replay window.
 
 **Criteria.** `edge`: the pattern is detected when one of its own transfers is alerted. `account`: when any alerted
 test transfer touches one of the pattern's accounts at or after the pattern's start.
@@ -70,7 +76,8 @@ pattern's first transfer. Transfers, accounts and USD at alert count the pattern
 tail, counting only alerts and transfers before it.
 
 **Summary per scorer, cadence, criterion and subset.** Patterns, caught, catch rate with a 95% bootstrap interval,
-median lead hours with a 95% interval, median share of the pattern's transfers done at detection, median accounts at
+median lead hours with a 95% interval, patterns whose first alert came in the minute of their first transfer
+(`caught_at_start`), the median lead hours of the other caught patterns (`median_lead_hours_later`), median share of the pattern's transfers done at detection, median accounts at
 detection, USD moved before detection as a share of the caught patterns' total, share caught within 24 h of their
 start, and alerts per test day. 1,000 bootstrap resamples, seed 0.
 
@@ -78,6 +85,8 @@ start, and alerts per test day. 1,000 bootstrap resamples, seed 0.
 
 All in the artifacts folder beside the existing ones, written by `python -m ml.early.build <artifacts>`. It reads
 `transactions.parquet`, `patterns.parquet`, `scores.parquet` and `metrics.json` from the same folder.
+`--out <dir>` writes the files to another folder instead; with it, `--same-minute` and `--drop <feature,...>` build
+the ablations.
 They are optional: without them the app works as before and the early routes answer 404 `early_unavailable`.
 
 | File | Columns |
