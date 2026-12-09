@@ -13,6 +13,7 @@ from threading import Lock
 
 import duckdb
 
+from ml.early.contract import EARLY_SCHEMAS, has_early
 from ml.post.contract import SCHEMAS
 
 
@@ -40,9 +41,30 @@ class Store:
     def __init__(self, connection: duckdb.DuckDBPyConnection, artifact_dir: Path):
         self.connection = connection
         self.lock = Lock()
-        for name in SCHEMAS:
+        self.early = has_early(artifact_dir)
+        for name in (*SCHEMAS, *(EARLY_SCHEMAS if self.early else ())):
             path = (artifact_dir / f"{name}.parquet").as_posix().replace("'", "''")
             connection.execute(f"CREATE TEMP VIEW {name} AS SELECT * FROM read_parquet('{path}')")
+        if self.early:
+            self._create_usd_view()
+
+    def _create_usd_view(self) -> None:
+        """`edge_usd` gives each transfer's USD-equivalent: its paid amount times the median
+        recv/paid ratio of its currency's transfers received in US dollars. Currencies without
+        such transfers have no rate, so their transfers get NULL."""
+        self.connection.execute("""
+            CREATE TEMP TABLE usd_rates AS
+            SELECT pay_cur AS currency, median(amount_recv / amount_paid)::DOUBLE AS rate
+            FROM transactions
+            WHERE recv_cur = 'US Dollar' AND pay_cur <> 'US Dollar' AND amount_paid > 0
+            GROUP BY pay_cur
+            UNION ALL SELECT 'US Dollar', 1.0::DOUBLE
+        """)
+        self.connection.execute("""
+            CREATE TEMP VIEW edge_usd AS
+            SELECT t.edge_id, t.amount_paid * r.rate AS usd
+            FROM transactions t LEFT JOIN usd_rates r ON r.currency = t.pay_cur
+        """)
 
     @classmethod
     @contextmanager
@@ -64,9 +86,13 @@ class Store:
     def page(
         self, query: str, params: list, *, sort: str, key: str, limit: int,
         cursor: str | None, rank_type: type = float, key_type: type = int,
+        scope_params: list | None = None,
     ) -> dict:
-        # SQL identifiers are supplied exclusively by callers from fixed choices.
-        scope = sha256(json.dumps([query, params, sort, key]).encode()).hexdigest()[:16]
+        # SQL identifiers are supplied exclusively by callers from fixed choices. A cursor is bound to
+        # the query and scope_params (default: params), so params that change between pages without
+        # changing the list's meaning can be left out of it.
+        scope = sha256(json.dumps([query, params if scope_params is None else scope_params,
+                                   sort, key]).encode()).hexdigest()[:16]
         sql = f"SELECT * FROM ({query}) AS items"
         if cursor is not None:
             rank, last_key = decode_cursor(cursor, scope, rank_type, key_type)

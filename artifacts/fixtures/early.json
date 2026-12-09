@@ -1,0 +1,1245 @@
+{
+  "schema_version": 1,
+  "model": {
+    "name": "early_gbt",
+    "threshold": 0.5,
+    "threshold_low": 0.3,
+    "val_f1": 0.71,
+    "test_f1": 0.6364,
+    "test_f1_no_tail": 0.6364,
+    "test_f1_ctx": 0.7027,
+    "precision": 0.7778,
+    "recall": 0.5385,
+    "pr_auc": 0.7505,
+    "n_features": 12,
+    "train_rows": 1800,
+    "best_iteration": 137
+  },
+  "features": [
+    {
+      "feature": "u_vel_6h",
+      "label": "Sender's transfers, 6 h",
+      "gain_share": 0.14
+    },
+    {
+      "feature": "u_vel_24h",
+      "label": "Sender's transfers, 24 h",
+      "gain_share": 0.11
+    },
+    {
+      "feature": "u_vel_72h",
+      "label": "Sender's transfers, 72 h",
+      "gain_share": 0.07
+    },
+    {
+      "feature": "u_fanout_24h",
+      "label": "Sender's distinct recipients, 24 h",
+      "gain_share": 0.16
+    },
+    {
+      "feature": "v_fanin_24h",
+      "label": "Recipient's distinct senders, 24 h",
+      "gain_share": 0.13
+    },
+    {
+      "feature": "u_passthrough",
+      "label": "Share of received money the sender passed on",
+      "gain_share": 0.09
+    },
+    {
+      "feature": "u_delay_recv",
+      "label": "Hours since the sender last received money",
+      "gain_share": 0.08
+    },
+    {
+      "feature": "u_age_days",
+      "label": "Sender's account age, days",
+      "gain_share": 0.04
+    },
+    {
+      "feature": "pair_history",
+      "label": "Earlier transfers between this pair",
+      "gain_share": 0.05
+    },
+    {
+      "feature": "reciprocal_72h",
+      "label": "Reciprocal transfers, 72 h",
+      "gain_share": 0.04
+    },
+    {
+      "feature": "cycle_close",
+      "label": "Closes a three-account cycle",
+      "gain_share": 0.05
+    },
+    {
+      "feature": "shared_hops",
+      "label": "Shared intermediaries, scatter-gather",
+      "gain_share": 0.04
+    }
+  ],
+  "summary": [
+    {
+      "scorer": "early_gbt",
+      "causal": true,
+      "cadence": "realtime",
+      "criterion": "edge",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 9,
+      "catch_rate": 0.75,
+      "catch_rate_ci": [
+        0.5,
+        1.0
+      ],
+      "median_lead_hours": 0.2947,
+      "median_lead_ci": [
+        0.0825,
+        0.7783
+      ],
+      "median_transfer_share": 0.6667,
+      "median_accounts_at_alert": 3.0,
+      "usd_before_share": 0.5235,
+      "caught_within_24h": 0.75,
+      "alerts_per_day": 13.5555
+    },
+    {
+      "scorer": "early_gbt",
+      "causal": true,
+      "cadence": "realtime",
+      "criterion": "edge",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 9,
+      "catch_rate": 0.75,
+      "catch_rate_ci": [
+        0.5,
+        1.0
+      ],
+      "median_lead_hours": 0.2947,
+      "median_lead_ci": [
+        0.0825,
+        0.7783
+      ],
+      "median_transfer_share": 0.6667,
+      "median_accounts_at_alert": 3.0,
+      "usd_before_share": 0.5235,
+      "caught_within_24h": 0.75,
+      "alerts_per_day": 15.4471
+    },
+    {
+      "scorer": "early_gbt",
+      "causal": true,
+      "cadence": "realtime",
+      "criterion": "account",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 0.2947,
+      "median_lead_ci": [
+        0.0167,
+        0.7783
+      ],
+      "median_transfer_share": 0.5,
+      "median_accounts_at_alert": 3.0,
+      "usd_before_share": 0.543,
+      "caught_within_24h": 0.9167,
+      "alerts_per_day": 13.5555
+    },
+    {
+      "scorer": "early_gbt",
+      "causal": true,
+      "cadence": "realtime",
+      "criterion": "account",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 0.2947,
+      "median_lead_ci": [
+        0.0167,
+        0.7783
+      ],
+      "median_transfer_share": 0.5,
+      "median_accounts_at_alert": 3.0,
+      "usd_before_share": 0.543,
+      "caught_within_24h": 0.9167,
+      "alerts_per_day": 15.4471
+    },
+    {
+      "scorer": "early_gbt",
+      "causal": true,
+      "cadence": "hourly",
+      "criterion": "edge",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 9,
+      "catch_rate": 0.75,
+      "catch_rate_ci": [
+        0.5,
+        1.0
+      ],
+      "median_lead_hours": 0.8886,
+      "median_lead_ci": [
+        0.5776,
+        1.2892
+      ],
+      "median_transfer_share": 0.6667,
+      "median_accounts_at_alert": 3.0,
+      "usd_before_share": 0.6554,
+      "caught_within_24h": 0.75,
+      "alerts_per_day": 13.5555
+    },
+    {
+      "scorer": "early_gbt",
+      "causal": true,
+      "cadence": "hourly",
+      "criterion": "edge",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 9,
+      "catch_rate": 0.75,
+      "catch_rate_ci": [
+        0.5,
+        1.0
+      ],
+      "median_lead_hours": 0.8886,
+      "median_lead_ci": [
+        0.5776,
+        1.2892
+      ],
+      "median_transfer_share": 0.6667,
+      "median_accounts_at_alert": 3.0,
+      "usd_before_share": 0.6554,
+      "caught_within_24h": 0.75,
+      "alerts_per_day": 15.4471
+    },
+    {
+      "scorer": "early_gbt",
+      "causal": true,
+      "cadence": "hourly",
+      "criterion": "account",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 0.6489,
+      "median_lead_ci": [
+        0.1614,
+        1.4169
+      ],
+      "median_transfer_share": 0.6667,
+      "median_accounts_at_alert": 3.0,
+      "usd_before_share": 0.6442,
+      "caught_within_24h": 0.9167,
+      "alerts_per_day": 13.5555
+    },
+    {
+      "scorer": "early_gbt",
+      "causal": true,
+      "cadence": "hourly",
+      "criterion": "account",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 0.6489,
+      "median_lead_ci": [
+        0.1614,
+        1.4169
+      ],
+      "median_transfer_share": 0.6667,
+      "median_accounts_at_alert": 3.0,
+      "usd_before_share": 0.6442,
+      "caught_within_24h": 0.9167,
+      "alerts_per_day": 15.4471
+    },
+    {
+      "scorer": "early_gbt",
+      "causal": true,
+      "cadence": "daily",
+      "criterion": "edge",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 9,
+      "catch_rate": 0.75,
+      "catch_rate_ci": [
+        0.5,
+        1.0
+      ],
+      "median_lead_hours": 16.6453,
+      "median_lead_ci": [
+        14.8339,
+        18.9971
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.75,
+      "alerts_per_day": 13.5555
+    },
+    {
+      "scorer": "early_gbt",
+      "causal": true,
+      "cadence": "daily",
+      "criterion": "edge",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 9,
+      "catch_rate": 0.75,
+      "catch_rate_ci": [
+        0.5,
+        1.0
+      ],
+      "median_lead_hours": 16.6453,
+      "median_lead_ci": [
+        14.8339,
+        18.9971
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.75,
+      "alerts_per_day": 15.4471
+    },
+    {
+      "scorer": "early_gbt",
+      "causal": true,
+      "cadence": "daily",
+      "criterion": "account",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 16.6453,
+      "median_lead_ci": [
+        15.0828,
+        19.1056
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.8333,
+      "alerts_per_day": 13.5555
+    },
+    {
+      "scorer": "early_gbt",
+      "causal": true,
+      "cadence": "daily",
+      "criterion": "account",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 16.6453,
+      "median_lead_ci": [
+        15.0828,
+        19.1056
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.8333,
+      "alerts_per_day": 15.4471
+    },
+    {
+      "scorer": "early_gbt",
+      "causal": true,
+      "cadence": "end_of_window",
+      "criterion": "edge",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 9,
+      "catch_rate": 0.75,
+      "catch_rate_ci": [
+        0.5,
+        1.0
+      ],
+      "median_lead_hours": 16.7917,
+      "median_lead_ci": [
+        14.689,
+        42.7419
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.5,
+      "alerts_per_day": 13.5555
+    },
+    {
+      "scorer": "early_gbt",
+      "causal": true,
+      "cadence": "end_of_window",
+      "criterion": "edge",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 9,
+      "catch_rate": 0.75,
+      "catch_rate_ci": [
+        0.5,
+        1.0
+      ],
+      "median_lead_hours": 10.7506,
+      "median_lead_ci": [
+        8.6479,
+        36.7008
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.5,
+      "alerts_per_day": 15.4471
+    },
+    {
+      "scorer": "early_gbt",
+      "causal": true,
+      "cadence": "end_of_window",
+      "criterion": "account",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 16.7917,
+      "median_lead_ci": [
+        14.9361,
+        41.4006
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.5833,
+      "alerts_per_day": 13.5555
+    },
+    {
+      "scorer": "early_gbt",
+      "causal": true,
+      "cadence": "end_of_window",
+      "criterion": "account",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 10.7506,
+      "median_lead_ci": [
+        8.895,
+        35.3594
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.5833,
+      "alerts_per_day": 15.4471
+    },
+    {
+      "scorer": "early_ctx",
+      "causal": true,
+      "cadence": "realtime",
+      "criterion": "edge",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 10,
+      "catch_rate": 0.8333,
+      "catch_rate_ci": [
+        0.5833,
+        1.0
+      ],
+      "median_lead_hours": 0.2299,
+      "median_lead_ci": [
+        0.0,
+        0.6351
+      ],
+      "median_transfer_share": 0.5833,
+      "median_accounts_at_alert": 3.0,
+      "usd_before_share": 0.4477,
+      "caught_within_24h": 0.8333,
+      "alerts_per_day": 17.572
+    },
+    {
+      "scorer": "early_ctx",
+      "causal": true,
+      "cadence": "realtime",
+      "criterion": "edge",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 10,
+      "catch_rate": 0.8333,
+      "catch_rate_ci": [
+        0.5833,
+        1.0
+      ],
+      "median_lead_hours": 0.2299,
+      "median_lead_ci": [
+        0.0,
+        0.6351
+      ],
+      "median_transfer_share": 0.5833,
+      "median_accounts_at_alert": 3.0,
+      "usd_before_share": 0.4477,
+      "caught_within_24h": 0.8333,
+      "alerts_per_day": 20.024
+    },
+    {
+      "scorer": "early_ctx",
+      "causal": true,
+      "cadence": "realtime",
+      "criterion": "account",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 0.2947,
+      "median_lead_ci": [
+        0.0,
+        0.7783
+      ],
+      "median_transfer_share": 0.5,
+      "median_accounts_at_alert": 3.0,
+      "usd_before_share": 0.4986,
+      "caught_within_24h": 0.9167,
+      "alerts_per_day": 17.572
+    },
+    {
+      "scorer": "early_ctx",
+      "causal": true,
+      "cadence": "realtime",
+      "criterion": "account",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 0.2947,
+      "median_lead_ci": [
+        0.0,
+        0.7783
+      ],
+      "median_transfer_share": 0.5,
+      "median_accounts_at_alert": 3.0,
+      "usd_before_share": 0.4986,
+      "caught_within_24h": 0.9167,
+      "alerts_per_day": 20.024
+    },
+    {
+      "scorer": "early_ctx",
+      "causal": true,
+      "cadence": "hourly",
+      "criterion": "edge",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 10,
+      "catch_rate": 0.8333,
+      "catch_rate_ci": [
+        0.5833,
+        1.0
+      ],
+      "median_lead_hours": 0.7688,
+      "median_lead_ci": [
+        0.51,
+        1.1614
+      ],
+      "median_transfer_share": 0.6667,
+      "median_accounts_at_alert": 3.0,
+      "usd_before_share": 0.6098,
+      "caught_within_24h": 0.8333,
+      "alerts_per_day": 17.572
+    },
+    {
+      "scorer": "early_ctx",
+      "causal": true,
+      "cadence": "hourly",
+      "criterion": "edge",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 10,
+      "catch_rate": 0.8333,
+      "catch_rate_ci": [
+        0.5833,
+        1.0
+      ],
+      "median_lead_hours": 0.7688,
+      "median_lead_ci": [
+        0.51,
+        1.1614
+      ],
+      "median_transfer_share": 0.6667,
+      "median_accounts_at_alert": 3.0,
+      "usd_before_share": 0.6098,
+      "caught_within_24h": 0.8333,
+      "alerts_per_day": 20.024
+    },
+    {
+      "scorer": "early_ctx",
+      "causal": true,
+      "cadence": "hourly",
+      "criterion": "account",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 0.6489,
+      "median_lead_ci": [
+        0.1614,
+        1.4169
+      ],
+      "median_transfer_share": 0.6667,
+      "median_accounts_at_alert": 3.0,
+      "usd_before_share": 0.6442,
+      "caught_within_24h": 0.9167,
+      "alerts_per_day": 17.572
+    },
+    {
+      "scorer": "early_ctx",
+      "causal": true,
+      "cadence": "hourly",
+      "criterion": "account",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 0.6489,
+      "median_lead_ci": [
+        0.1614,
+        1.4169
+      ],
+      "median_transfer_share": 0.6667,
+      "median_accounts_at_alert": 3.0,
+      "usd_before_share": 0.6442,
+      "caught_within_24h": 0.9167,
+      "alerts_per_day": 20.024
+    },
+    {
+      "scorer": "early_ctx",
+      "causal": true,
+      "cadence": "daily",
+      "criterion": "edge",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 10,
+      "catch_rate": 0.8333,
+      "catch_rate_ci": [
+        0.5833,
+        1.0
+      ],
+      "median_lead_hours": 16.4033,
+      "median_lead_ci": [
+        15.0828,
+        18.8886
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.8333,
+      "alerts_per_day": 17.572
+    },
+    {
+      "scorer": "early_ctx",
+      "causal": true,
+      "cadence": "daily",
+      "criterion": "edge",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 10,
+      "catch_rate": 0.8333,
+      "catch_rate_ci": [
+        0.5833,
+        1.0
+      ],
+      "median_lead_hours": 16.4033,
+      "median_lead_ci": [
+        15.0828,
+        18.8886
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.8333,
+      "alerts_per_day": 20.024
+    },
+    {
+      "scorer": "early_ctx",
+      "causal": true,
+      "cadence": "daily",
+      "criterion": "account",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 16.6453,
+      "median_lead_ci": [
+        15.0828,
+        19.1056
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.8333,
+      "alerts_per_day": 17.572
+    },
+    {
+      "scorer": "early_ctx",
+      "causal": true,
+      "cadence": "daily",
+      "criterion": "account",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 16.6453,
+      "median_lead_ci": [
+        15.0828,
+        19.1056
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.8333,
+      "alerts_per_day": 20.024
+    },
+    {
+      "scorer": "early_ctx",
+      "causal": true,
+      "cadence": "end_of_window",
+      "criterion": "edge",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 10,
+      "catch_rate": 0.8333,
+      "catch_rate_ci": [
+        0.5833,
+        1.0
+      ],
+      "median_lead_hours": 16.6451,
+      "median_lead_ci": [
+        14.9361,
+        39.8722
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.5833,
+      "alerts_per_day": 17.572
+    },
+    {
+      "scorer": "early_ctx",
+      "causal": true,
+      "cadence": "end_of_window",
+      "criterion": "edge",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 10,
+      "catch_rate": 0.8333,
+      "catch_rate_ci": [
+        0.5833,
+        1.0
+      ],
+      "median_lead_hours": 10.604,
+      "median_lead_ci": [
+        8.895,
+        33.8311
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.5833,
+      "alerts_per_day": 20.024
+    },
+    {
+      "scorer": "early_ctx",
+      "causal": true,
+      "cadence": "end_of_window",
+      "criterion": "account",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 16.7917,
+      "median_lead_ci": [
+        14.9361,
+        41.4006
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.5833,
+      "alerts_per_day": 17.572
+    },
+    {
+      "scorer": "early_ctx",
+      "causal": true,
+      "cadence": "end_of_window",
+      "criterion": "account",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 10.7506,
+      "median_lead_ci": [
+        8.895,
+        35.3594
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.5833,
+      "alerts_per_day": 20.024
+    },
+    {
+      "scorer": "mega_pna_ens",
+      "causal": false,
+      "cadence": "realtime",
+      "criterion": "edge",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 10,
+      "catch_rate": 0.8333,
+      "catch_rate_ci": [
+        0.5833,
+        1.0
+      ],
+      "median_lead_hours": 0.0,
+      "median_lead_ci": [
+        0.0,
+        0.0
+      ],
+      "median_transfer_share": 0.3333,
+      "median_accounts_at_alert": 2.0,
+      "usd_before_share": 0.3258,
+      "caught_within_24h": 0.8333,
+      "alerts_per_day": 19.0782
+    },
+    {
+      "scorer": "mega_pna_ens",
+      "causal": false,
+      "cadence": "realtime",
+      "criterion": "edge",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 10,
+      "catch_rate": 0.8333,
+      "catch_rate_ci": [
+        0.5833,
+        1.0
+      ],
+      "median_lead_hours": 0.0,
+      "median_lead_ci": [
+        0.0,
+        0.0
+      ],
+      "median_transfer_share": 0.3333,
+      "median_accounts_at_alert": 2.0,
+      "usd_before_share": 0.3258,
+      "caught_within_24h": 0.8333,
+      "alerts_per_day": 21.7403
+    },
+    {
+      "scorer": "mega_pna_ens",
+      "causal": false,
+      "cadence": "realtime",
+      "criterion": "account",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 0.0,
+      "median_lead_ci": [
+        0.0,
+        0.0
+      ],
+      "median_transfer_share": 0.3333,
+      "median_accounts_at_alert": 2.0,
+      "usd_before_share": 0.3945,
+      "caught_within_24h": 0.9167,
+      "alerts_per_day": 19.0782
+    },
+    {
+      "scorer": "mega_pna_ens",
+      "causal": false,
+      "cadence": "realtime",
+      "criterion": "account",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 0.0,
+      "median_lead_ci": [
+        0.0,
+        0.0
+      ],
+      "median_transfer_share": 0.3333,
+      "median_accounts_at_alert": 2.0,
+      "usd_before_share": 0.3945,
+      "caught_within_24h": 0.9167,
+      "alerts_per_day": 21.7403
+    },
+    {
+      "scorer": "mega_pna_ens",
+      "causal": false,
+      "cadence": "hourly",
+      "criterion": "edge",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 10,
+      "catch_rate": 0.8333,
+      "catch_rate_ci": [
+        0.5833,
+        1.0
+      ],
+      "median_lead_hours": 0.4635,
+      "median_lead_ci": [
+        0.1056,
+        0.767
+      ],
+      "median_transfer_share": 0.5,
+      "median_accounts_at_alert": 2.5,
+      "usd_before_share": 0.4988,
+      "caught_within_24h": 0.8333,
+      "alerts_per_day": 19.0782
+    },
+    {
+      "scorer": "mega_pna_ens",
+      "causal": false,
+      "cadence": "hourly",
+      "criterion": "edge",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 10,
+      "catch_rate": 0.8333,
+      "catch_rate_ci": [
+        0.5833,
+        1.0
+      ],
+      "median_lead_hours": 0.4635,
+      "median_lead_ci": [
+        0.1056,
+        0.767
+      ],
+      "median_transfer_share": 0.5,
+      "median_accounts_at_alert": 2.5,
+      "usd_before_share": 0.4988,
+      "caught_within_24h": 0.8333,
+      "alerts_per_day": 21.7403
+    },
+    {
+      "scorer": "mega_pna_ens",
+      "causal": false,
+      "cadence": "hourly",
+      "criterion": "account",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 0.51,
+      "median_lead_ci": [
+        0.1056,
+        0.8886
+      ],
+      "median_transfer_share": 0.6667,
+      "median_accounts_at_alert": 3.0,
+      "usd_before_share": 0.5499,
+      "caught_within_24h": 0.9167,
+      "alerts_per_day": 19.0782
+    },
+    {
+      "scorer": "mega_pna_ens",
+      "causal": false,
+      "cadence": "hourly",
+      "criterion": "account",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 0.51,
+      "median_lead_ci": [
+        0.1056,
+        0.8886
+      ],
+      "median_transfer_share": 0.6667,
+      "median_accounts_at_alert": 3.0,
+      "usd_before_share": 0.5499,
+      "caught_within_24h": 0.9167,
+      "alerts_per_day": 21.7403
+    },
+    {
+      "scorer": "mega_pna_ens",
+      "causal": false,
+      "cadence": "daily",
+      "criterion": "edge",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 10,
+      "catch_rate": 0.8333,
+      "catch_rate_ci": [
+        0.5833,
+        1.0
+      ],
+      "median_lead_hours": 16.4033,
+      "median_lead_ci": [
+        15.0828,
+        18.8886
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.8333,
+      "alerts_per_day": 19.0782
+    },
+    {
+      "scorer": "mega_pna_ens",
+      "causal": false,
+      "cadence": "daily",
+      "criterion": "edge",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 10,
+      "catch_rate": 0.8333,
+      "catch_rate_ci": [
+        0.5833,
+        1.0
+      ],
+      "median_lead_hours": 16.4033,
+      "median_lead_ci": [
+        15.0828,
+        18.8886
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.8333,
+      "alerts_per_day": 21.7403
+    },
+    {
+      "scorer": "mega_pna_ens",
+      "causal": false,
+      "cadence": "daily",
+      "criterion": "account",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 16.6453,
+      "median_lead_ci": [
+        15.0828,
+        19.1056
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.8333,
+      "alerts_per_day": 19.0782
+    },
+    {
+      "scorer": "mega_pna_ens",
+      "causal": false,
+      "cadence": "daily",
+      "criterion": "account",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 16.6453,
+      "median_lead_ci": [
+        15.0828,
+        19.1056
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.8333,
+      "alerts_per_day": 21.7403
+    },
+    {
+      "scorer": "mega_pna_ens",
+      "causal": false,
+      "cadence": "end_of_window",
+      "criterion": "edge",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 10,
+      "catch_rate": 0.8333,
+      "catch_rate_ci": [
+        0.5833,
+        1.0
+      ],
+      "median_lead_hours": 16.6451,
+      "median_lead_ci": [
+        14.9361,
+        39.8722
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.5833,
+      "alerts_per_day": 19.0782
+    },
+    {
+      "scorer": "mega_pna_ens",
+      "causal": false,
+      "cadence": "end_of_window",
+      "criterion": "edge",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 10,
+      "catch_rate": 0.8333,
+      "catch_rate_ci": [
+        0.5833,
+        1.0
+      ],
+      "median_lead_hours": 10.604,
+      "median_lead_ci": [
+        8.895,
+        33.8311
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.5833,
+      "alerts_per_day": 21.7403
+    },
+    {
+      "scorer": "mega_pna_ens",
+      "causal": false,
+      "cadence": "end_of_window",
+      "criterion": "account",
+      "subset": "all",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 16.7917,
+      "median_lead_ci": [
+        14.9361,
+        41.4006
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.5833,
+      "alerts_per_day": 19.0782
+    },
+    {
+      "scorer": "mega_pna_ens",
+      "causal": false,
+      "cadence": "end_of_window",
+      "criterion": "account",
+      "subset": "no_tail",
+      "n_patterns": 12,
+      "caught": 11,
+      "catch_rate": 0.9167,
+      "catch_rate_ci": [
+        0.75,
+        1.0
+      ],
+      "median_lead_hours": 10.7506,
+      "median_lead_ci": [
+        8.895,
+        35.3594
+      ],
+      "median_transfer_share": 1.0,
+      "median_accounts_at_alert": 4.0,
+      "usd_before_share": 1.0,
+      "caught_within_24h": 0.5833,
+      "alerts_per_day": 21.7403
+    }
+  ],
+  "rings": {
+    "n_rings": 10,
+    "matched": 8,
+    "watchlist_precision": 0.0625,
+    "watchlist_base_rate": 0.0418
+  },
+  "window": {
+    "start_ts": 1662681781,
+    "end_ts": 1662853872
+  },
+  "tail_cutoff_ts": 1662832800
+}

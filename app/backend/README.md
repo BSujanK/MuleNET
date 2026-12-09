@@ -7,3 +7,25 @@ Settings are listed in [app/README.md](../README.md).
 summed over US-dollar payments only. `overview/histogram` spans probabilities 0.5 to 1 when every flagged
 probability is at least 0.5, and 0 to 1 otherwise. `search` returns at most 8 matches: an exact transaction id, then
 accounts whose key starts with the query. `overview/patterns` always describes the default model.
+
+The early-warning routes read the files listed in [docs/early-warning.md](../../docs/early-warning.md) section 4 from
+the same artifacts folder. They are optional. When any of the six early Parquet files or `early.json` is missing, the
+app starts as before and every `early` and `cases` route answers 404 with the error code `early_unavailable`. When the
+files are present but do not match `ml/early/contract.py`, startup fails and lists the problems. The routes are
+`early/summary`, `early/patterns`, `early/timeline`, `early/rings`, `early/rings/{ring_id}`, `cases/{ring_id}` and
+`POST cases/{ring_id}/events`. The design document describes what each returns.
+
+Where the design leaves a choice, the routes do this. An edge's USD amount is its paid amount times its currency's
+median recv/paid ratio over transfers received in US dollars, computed once at startup; a currency with no such
+transfers has no rate, so its edges have a null `usd` and count as zero in sums. `early/timeline` counts `alerts` over
+every alerted edge up to `at` and lists rings newest first. In a ring detail, each reason's mean value and mean
+contribution are taken over the ring edges that cited it, and reasons are ranked by summed contribution. Edges use the
+keys `from` and `to` with the `bank:account` format of the other routes.
+
+Cases are kept in a SQLite file, `MULENET_CASES` (default `.mulenet/cases.sqlite` under the repository, ignored by git).
+The file holds one table of events with an automatic id, ring id, a UTC timestamp set by the server, analyst, action,
+status, label and note. Events are only ever appended: the table has triggers that reject updates and deletes. A case is
+the fold of its ring's events: its status and label are the latest ones set, and its assignee is the note of the latest
+`assign` event. An event must carry the field its action is about: `status` for a status action, `label` for feedback,
+and a non-empty `note` for assign and note. A successful POST answers 201 with the updated case. The case route is the
+only one that accepts POST; every other non-GET request still answers 405.
