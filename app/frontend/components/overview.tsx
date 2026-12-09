@@ -389,6 +389,7 @@ export function OverviewPanels({ metrics, initial }: { metrics: Metrics; initial
   const { series, histogram, patterns, activity } = loaded.result.data;
   const published = metrics.published[loaded.model] ?? (loaded.model === "mega_pna_ens" ? metrics.published.mega_pna : undefined);
   const f1 = metrics.models[loaded.model].f1_argmax_mean;
+  const singleF1 = loaded.model === "mega_pna_ens" ? metrics.models.mega_pna?.f1_argmax_mean : undefined;
   const groupCount = patterns.items.filter((row) => row.matched_type !== null).length;
   const artifactModel = modelName(patterns.model);
 
@@ -400,6 +401,7 @@ export function OverviewPanels({ metrics, initial }: { metrics: Metrics; initial
           <div className="overview-number"><AnimatedValue value={series.flagged_amount_usd} format={usd} /></div>
           <div className="overview-meta volume-meta">
             <span className="f1-pill"><AnimatedValue value={f1} format={decimal} /> F1</span>
+            {singleF1 !== undefined && <span>{decimal(singleF1)} single model</span>}
             {published && <span>vs {decimal(published.f1_mean)} published</span>}
             <span>USD-paid transfers</span>
           </div>
