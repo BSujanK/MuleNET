@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import { ServerError } from "../../components/server-error";
 import { PageHeader, Status, Table } from "../../components/ui";
-import { count, meanAndStd, metricModelName, modelName, publishedLink } from "../../lib/format";
+import { count, decimal, meanAndStd, metricModelName, modelName, percent, publishedLink } from "../../lib/format";
 import { getMetrics } from "../../lib/metrics";
+import type { RingRecall } from "../../lib/types";
 
 export const metadata: Metadata = { title: "Model card" };
+
+const ringRecall = (ring: RingRecall) => `${count(ring.n_caught)} of ${count(ring.n_evaluable)} (${percent(ring.value)})`;
 
 export default async function ModelCard() {
   const result = await getMetrics();
@@ -36,15 +39,57 @@ export default async function ModelCard() {
           <p>The temporal split uses whole days: 1–6 Sep 2022 for training, 7–8 Sep for validation and 9–18 Sep for test, which is <span className="mono">64%</span>, <span className="mono">19%</span> and <span className="mono">17%</span> of the transactions. The headline metric is minority-class test F1 using argmax. The tuned decision threshold is chosen on validation and evaluated separately on test.</p>
         </div>
         {!result.ok ? <ServerError message={result.message} /> : models.length ? (
-          <dl className="inline-facts">
-            {models.map(([key, model]) => (
-              <div key={key}>
-                <dt>{metricModelName(key, model.n_seeds)}</dt>
-                <dd><span className="mono">{count(model.n_seeds)}</span> {model.n_seeds === 1 ? "seed" : "seeds"}{model.preliminary && " · Preliminary"}</dd>
-              </div>
-            ))}
-          </dl>
+          <>
+            <div className="prose">
+              <p>Test F1 uses a 0.5 cut-off, as in the papers. The tail is the dense run of laundering from 11 Sep 2022.</p>
+            </div>
+            <Table label="Model results on the test days">
+              <thead>
+                <tr>
+                  <th scope="col">Model</th><th scope="col">Seeds</th>
+                  <th scope="col" className="numeric">Test F1 (%)</th><th scope="col" className="numeric">Tuned F1 (%)</th>
+                  <th scope="col" className="numeric">F1 without tail (%)</th><th scope="col" className="numeric">Precision</th>
+                  <th scope="col" className="numeric">Recall</th><th scope="col" className="numeric">PR-AUC</th>
+                  <th scope="col" className="numeric">Threshold</th>
+                </tr>
+              </thead>
+              <tbody>{models.map(([key, model]) => (
+                <tr key={key}>
+                  <th scope="row">{metricModelName(key, model.n_seeds)}</th>
+                  <td><span className="mono">{count(model.n_seeds)}</span> {model.n_seeds === 1 ? "seed" : "seeds"}{model.preliminary && " · Preliminary"}</td>
+                  <td className="numeric">{meanAndStd(model.f1_argmax_mean, model.f1_argmax_std)}</td>
+                  <td className="numeric">{meanAndStd(model.f1_tuned_mean, model.f1_tuned_std)}</td>
+                  <td className="numeric">{meanAndStd(model.f1_no_tail_argmax_mean, model.f1_no_tail_argmax_std)}</td>
+                  <td className="numeric">{decimal(model.precision_mean)}</td>
+                  <td className="numeric">{decimal(model.recall_mean)}</td>
+                  <td className="numeric">{decimal(model.pr_auc_mean)}</td>
+                  <td className="numeric">{decimal(model.threshold)}</td>
+                </tr>
+              ))}</tbody>
+            </Table>
+          </>
         ) : <Status>No training runs are available.</Status>}
+      </section>
+      <section className="glow-panel light-cobalt panel" aria-labelledby="rings">
+        <h2 id="rings">Mule rings</h2>
+        {!result.ok ? <ServerError message={result.message} /> : (
+          <>
+            <Table label="Ring recall">
+              <thead>
+                <tr><th scope="col">Recipe</th><th scope="col">Criterion</th><th scope="col" className="numeric">With tail</th><th scope="col" className="numeric">Without tail</th></tr>
+              </thead>
+              <tbody>{(["A", "B"] as const).map((recipe) => (
+                <tr key={recipe}>
+                  <th scope="row">Recipe {recipe}</th>
+                  <td>{result.data.rings[recipe].criterion}</td>
+                  <td className="numeric">{ringRecall(result.data.rings[recipe])}</td>
+                  <td className="numeric">{ringRecall(result.data.rings[`${recipe}_no_tail`])}</td>
+                </tr>
+              ))}</tbody>
+            </Table>
+            <p>Account precision at 1%: <span className="mono">{percent(result.data.rings.account_precision_at_1pct)}</span></p>
+          </>
+        )}
       </section>
       <section className="glow-panel light-cobalt panel" aria-labelledby="benchmark">
         <h2 id="benchmark">Published comparison</h2>
@@ -53,7 +98,7 @@ export default async function ModelCard() {
             <thead><tr><th scope="col">Model</th><th scope="col" className="numeric">HI-Small F1 (%)</th><th scope="col">Source</th></tr></thead>
             <tbody>{published.map(([key, value]) => (
               <tr key={key}>
-                <th scope="row">{modelName(key)}</th><td className="numeric">{meanAndStd(value.f1_mean, value.f1_std)}</td>
+                <th scope="row">{key === "mega_pna" ? "MEGA-PNA (best GNN in the MEGA paper)" : modelName(key)}</th><td className="numeric">{meanAndStd(value.f1_mean, value.f1_std)}</td>
                 <td>{publishedLink(key) ? <a href={publishedLink(key)}>{value.source}</a> : value.source}</td>
               </tr>
             ))}</tbody>

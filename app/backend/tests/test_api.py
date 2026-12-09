@@ -282,6 +282,18 @@ def test_internal_errors_hide_exception_details(client, monkeypatch):
     }
 
 
+def test_api_is_read_only_and_leaves_artifacts_untouched(client):
+    def snapshot():
+        return {path.name: (path.stat().st_mtime_ns, path.read_bytes()) for path in FIXTURES.iterdir()}
+
+    before = snapshot()
+    for send in (client.post, client.put, client.delete):
+        response = send("/api/transactions")
+        assert response.status_code == 405
+        assert response.json() == {"error": {"code": "method_not_allowed", "message": "Method Not Allowed"}}
+    assert snapshot() == before
+
+
 def test_only_configured_frontend_origin_is_allowed(client):
     for origin in ("http://localhost:3000", "http://localhost:9999"):
         response = client.get("/api/health", headers={"Origin": origin})

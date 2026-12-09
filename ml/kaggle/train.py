@@ -94,6 +94,11 @@ save_summary()
 
 ok = sh("clone", f"git clone -q {REPO} {CLONE} && git -C {CLONE} checkout -q {COMMIT}")
 summary["commit"] = capture(f"git -C {CLONE} rev-parse --short HEAD")
+head = capture(f"git -C {CLONE} rev-parse HEAD")
+if ok and not head.startswith(COMMIT):
+    summary["commit_mismatch"] = {"expected": COMMIT, "found": head}
+    save_summary()
+    raise SystemExit(f"Cloned {head or 'nothing'}, not the pinned commit {COMMIT}")
 ok = ok and sh("uv", "pip install -q uv")
 ok = ok and sh("venv", f"uv venv {VENV} --python 3.10")
 uvpip = f"uv pip install --python {PY}"

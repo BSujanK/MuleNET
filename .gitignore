@@ -13,3 +13,6 @@ kaggle.json
 
 # Agent task briefs stay local
 docs/*-task.md
+
+# EGM drift reports stay local
+*_DRIFT_REPORT.md

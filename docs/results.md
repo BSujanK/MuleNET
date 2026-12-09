@@ -62,6 +62,22 @@ From 11 Sep 2022 00:00 UTC the test days hold 1,108 transfers, 655 of them laund
 0.13% of the test transfers. Scores with and without it are both given above. Under measure B the tail takes 506 of
 the 864 places in the top 0.1%, which is why B rises from 67.2% to 96.0% when the tail is removed.
 
+## Success criteria
+
+The design set four criteria before any results (`docs/design.md` §6). Its rule M2 makes them formally not evaluable
+with fewer than 3 complete seeds, and no model has 3: Multi-PNA+EU has 2 complete seeds, and all 4 MEGA-PNA seeds were
+cut short. Read against the runs that exist:
+
+| Criterion | Outcome |
+|---|---|
+| MEGA-PNA test F1 ≥ 70, mean over ≥ 3 seeds | 75.98 over 4 seeds, all stopped early by the time budget |
+| Multi-PNA+EU ≥ 64 mean | 68.40 over 2 complete seeds |
+| MEGA-PNA beats Multi-PNA+EU by more than the larger standard deviation | by 7.58 points, against 1.54 |
+| Ring recall B reported for the best model | 67.2% with the tail, 96.0% without |
+
+The two models are not compared at the same share of their configured epochs: MEGA-PNA ran 44% to 47% of its 210,
+Multi-PNA+EU all 250.
+
 ## Before and after the second training round
 
 | Model | After round 1 | After round 2 |

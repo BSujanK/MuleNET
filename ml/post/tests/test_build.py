@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import shutil
+import statistics
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -250,6 +251,26 @@ def test_truncated_seeds_count_when_a_model_has_no_complete_seed(corpus):
     assert models["mega_pna"]["n_seeds"] == 2 and "mega_pna_ens" in models
     assert [r["status"] for r in models["multi_pna_eu"]["runs"]] == ["truncated", "complete"]
     assert models["multi_pna_eu"]["n_seeds"] == 1
+
+
+def test_f1_std_is_the_sample_std_of_per_seed_values(corpus):
+    paths, ids = corpus
+    export = paths["runs"] / "mega_pna_1" / "export"
+    scores = export / "edge_scores.parquet"
+    table = pq.read_table(scores)
+    prob = table["prob"].to_pylist()
+    prob[table["edge_id"].to_pylist().index(ids[209])] = .6
+    field = table.schema.field("prob")
+    pq.write_table(table.set_column(table.schema.get_field_index("prob"), field,
+                                    pa.array(prob, type=field.type)), scores)
+    _write_metrics(export, "mega_pna", 1, .5, test_f1=4 / 7)
+    _assert_success(_cli(paths))
+    model = _metrics(paths["out"])["models"]["mega_pna"]
+    assert model["n_seeds"] == 2
+    for metric in ("f1_argmax", "f1_tuned"):
+        values = [run[metric] for run in model["runs"]]
+        assert values[0] != values[1]
+        assert model[f"{metric}_std"] == pytest.approx(statistics.stdev(values))
 
 
 def test_single_complete_seed_and_rounded_trainer_f1(corpus):

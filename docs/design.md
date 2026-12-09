@@ -75,22 +75,21 @@ The user is submitting a deep-learning prototype that replicates IBM Research's 
 
 | Component | Responsibility |
 |---|---|
-| `ml/megagnn/` | Vendored MEGA-GNN-TMLR with three patches: export per-edge val/test probabilities at the best-validation epoch; `wandb.use: False` by default; checkpoint every eval to an `out_dir` that can be re-attached to resume |
-| `ml/kaggle/make_kernels.py` | Generates one Kaggle kernel folder per run (notebook + `kernel-metadata.json`) from `runs.yaml` |
-| `ml/kaggle/bootstrap.sh` | Builds the uv venv, PyG wheels and `ports_cpp`; prints versions; fails fast |
-| `ml/runs.yaml` | The run matrix: model, seed, epochs, account owner, wave |
-| `ml/post/` | Merges run outputs, picks thresholds on val, builds the seed ensemble, scores accounts, extracts rings, joins Patterns, writes `artifacts/` and `metrics.json` |
-| `app/backend/` | FastAPI, read-only, DuckDB over `artifacts/*.parquet` |
-| `app/frontend/` | Next.js App Router pages: Overview, Alerts, Accounts, Ring explorer, Model card |
+| `ml/megagnn/` | Vendored MEGA-GNN-TMLR with the patches listed in `ml/megagnn/PATCHES.md`: per-edge val/test probability export at each new best-validation epoch, a wall-clock stop, continuation from an earlier run, and resumable checkpoints; the `configs/mulenet` configs turn wandb off |
+| `ml/kaggle/calibrate.py` | Calibration kernel: environment build, timing of both models alone and side by side, stop-and-resume test, export checks, and the processed cache as output |
+| `ml/kaggle/train.py` | Training kernel template for one wave: the owner fills in `COMMIT` and `WALL_HOURS` and sets `OWNER`, `JOBS` (model, seed, GPU, target epochs) and `RESUME`; it builds the environment inline and runs one job per GPU |
+| `ml/post/` | Merges run outputs, picks thresholds on val, builds the seed ensemble, scores accounts, extracts rings, joins Patterns, writes the artifacts and `metrics.json` to `--out` and `runs_manifest.json` beside it |
+| `app/backend/` | FastAPI, read-only, DuckDB over the Parquet files in `MULENET_ARTIFACTS` |
+| `app/frontend/` | Next.js App Router pages: Overview, Alerts, Accounts, Rings, Model card, and detail pages for a transaction, an account and a ring |
 | `artifacts/fixtures/` | A small synthetic artifact set obeying §3.2, so the app is built before training ends |
 
 ### 3.2 Interfaces
 
-**Per-run output** (written by the patched trainer to `/kaggle/working/run/`):
-- `metrics.json`: `{model, seed, config_sha256, code_version, best_epoch, epochs_run, val_f1, test_f1, test_precision, test_recall, test_pr_auc, train_seconds, gpu_name, torch_version}`
-- `edge_scores.parquet`: `edge_id: int64, split: {"val","test"}, prob: float32`, where `prob` is the softmax probability of class 1 at the best-val epoch
-- `ckpt/`: upstream checkpoint files
-- `train.log`
+**Per-run output** (written by the patched trainer to `/kaggle/working/runs/<config>-gpu<N>/<seed>/`):
+- `export/run_metrics.json`: `{model, seed, config_sha256, code_version, best_epoch, epochs_run, val_f1, test_f1, test_precision, test_recall, test_pr_auc, train_seconds, gpu_name, torch_version, stopped_reason, target_epochs}`
+- `export/edge_scores.parquet`: `edge_id: int64, split: {"val","test"}, prob: float32, label: int8`, where `prob` is the softmax probability of class 1 at the best-val epoch
+- `ckpt/`: checkpoint files
+- `logging.log`
 
 **Merged artifacts** (`artifacts/`, written by `ml/post`):
 - `transactions.parquet`: `edge_id int64 (primary key, = EdgeID of formatted_transactions.csv), ts int64 unix s, from_acct str, from_bank str, to_acct str, to_bank str, amount_paid f64, pay_cur str, amount_recv f64, recv_cur str, pay_format str, is_laundering int8, split str{"train","val","test"}, in_tail bool`
@@ -101,28 +100,31 @@ The user is submitting a deep-learning prototype that replicates IBM Research's 
 - `patterns.parquet`: `pattern_id int32, type str, edge_id int64`
 - `metrics.json`: per model, `{seeds:[...], f1_mean, f1_std, pr_auc_mean, precision_mean, recall_mean, threshold, threshold_source:"val"}`, plus `f1_no_tail`, `ring_recall_A`, `ring_recall_B`, and a `published` block with cited numbers
 
-**HTTP API** (all GET, JSON, cursor pagination `?limit=<=500&cursor=`):
+**HTTP API** (all GET, JSON, cursor pagination `?limit=<=500&cursor=` on the list routes):
 - `/api/health`
 - `/api/metrics`
-- `/api/transactions?model=&min_prob=&label=&pay_format=&from_ts=&to_ts=`
+- `/api/overview/series`, `/api/overview/histogram`, `/api/overview/patterns`: the Overview panels, each with `model=` (the histogram also takes `bins=`, the series `bucket=hour`)
+- `/api/activity?model=`: the latest flagged test transactions, for the Overview alert list
+- `/api/search?q=`: accounts, transactions and rings matching a search
+- `/api/transactions?model=&min_prob=&label=&pay_format=&from_ts=&to_ts=&flagged=threshold|b01&sort=prob|ts`
 - `/api/transactions/{edge_id}`
-- `/api/accounts?sort=risk_max|n_flagged`
+- `/api/accounts?sort=risk_max|n_flagged&alerted=`
 - `/api/accounts/{acct_key}`: returns account, edges and ring
 - `/api/rings?sort=max_risk|n_accounts&matched=`
 - `/api/rings/{ring_id}`: returns `{ring, nodes:[{id, risk, label_touch, bank}], edges:[{id, source, target, amount, ts, prob, is_laundering}]}`
 
-Errors are `{error: {code, message}}` with 400, 404 or 500.
+Errors are `{error: {code, message}}`, with 400, 404, 405 (any non-GET method) or 500.
 
 ### 3.3 Data flow
 
 **Main path:**
-1. The Kaggle dataset is attached and `bootstrap.sh` runs.
-2. Training writes `/kaggle/working/run`, the outputs are collected to `ml/runs/<model>_<seed>/` on the laptop, `ml/post` writes `artifacts/`, and the backend loads `artifacts/` at start-up.
+1. The public Kaggle dataset is attached and `ml/kaggle/train.py` builds the environment.
+2. Training writes `/kaggle/working/runs`, the outputs are collected into one runs folder on the laptop, `ml/post` writes the artifacts, and the backend loads them from `MULENET_ARTIFACTS` at start-up.
 3. The frontend calls the API.
 
 **Failure paths:**
-- **Bootstrap fails:** the kernel exits non-zero within 15 minutes, which the monitor sees. Switch to fallback D2(a).
-- **12 h cap reached mid-run:** the last checkpoint and the best-so-far `edge_scores.parquet` are already on disk, because they are written at every eval. Resume by attaching the previous output as a dataset with `train.auto_resume True`.
+- **Environment build fails:** the kernel exits non-zero within 15 minutes, which the monitor sees. Switch to fallback D2(a). A training job that fails in its first 30 minutes stops all jobs in the kernel.
+- **12 h cap reached mid-run:** the last checkpoint and the best-so-far `edge_scores.parquet` are already on disk, because they are written at every eval. Resume by listing the job in `RESUME`, which downloads the earlier run's checkpoints and export from the repo's `wave2-resume` branch and passes them as `train.resume_from` (see §8).
 - **A teammate's run is missing or partial:** `ml/post` uses only runs whose `metrics.json` exists. The seed count in the UI comes from the data, never a constant.
 - **Artifact schema mismatch:** the backend validates columns at start-up and refuses to start, naming the file and column.
 - **Concurrent access:** the API is read-only and DuckDB is opened read-only, so there are no write races.
@@ -215,7 +217,48 @@ These override earlier sections where they conflict.
   - The owner presses Save & Run All, pastes the first log lines after about 15 minutes, and returns the output zip `<owner>_<wave>.zip` through a shared folder agreed in S0.
   - `ml/post` writes `runs_manifest.json`, which lists missing runs.
 - **M9. Published numbers.** Checked against the research notes: MEGA TMLR (arXiv 2412.00241) Table 2 v2 and Table 16 give MEGA-PNA HI-Small 74.01 ± 1.55 and Multi-PNA (MEGA authors' re-run) 67.35 ± 2.89; AAAI Multi-GNN Table 2 gives Multi-PNA+EU 68.16 ± 2.65. "State of the art" in the UI reads "best GNN in the MEGA paper"; FraudGT reports 76.13 (Multi-FraudGT) and is not reproduced.
-- **M10. Dashboard scope.** It is kept as specified and runs unattended through agent-duo, off the GPU critical path. The start command is `scripts/dev` (backend and frontend). `/api/rings/{id}` caps nodes at 300 and reports that the cap applied.
+- **M10. Dashboard scope.** It is kept as specified and runs unattended through agent-duo, off the GPU critical path. The start command is `node scripts/dev.mjs` (backend and frontend). `/api/rings/{id}` caps nodes at 300 and reports that the cap applied.
 - **M11. Fallback.** `gbt_baseline` is in the enum. It is built only if G1 fails.
 - **M12. Invariant tests.** Every validator check already has a mutation test. `ml/post` adds tests for a test-chosen threshold, a shuffled edge_id and label mismatch, and runs the invariants on the smoke kernel's real output.
 - **M13. Artifact size.** Full artifacts are not committed. They are published as a GitHub Release asset, and `scripts/fetch_artifacts` downloads them. The fixtures remain in git.
+
+## 8. As built (2026-12-09)
+
+Where the delivered code differs from §3 to §7, this section records what was built and overrides them. §5 is kept
+as the plan it was; S8 (live scoring) was not built.
+
+- **No run generator (B7, M8).** `ml/kaggle/make_kernels.py`, `ml/runs.yaml` and `bootstrap.sh` were not built.
+  Each wave used a copy of the `ml/kaggle/train.py` template, edited by hand (`COMMIT`, `WALL_HOURS`, `OWNER`, `JOBS`,
+  `RESUME`), and the environment is built inline in `train.py` and `calibrate.py`. The script checks that the checkout
+  is `COMMIT`, that there are enough GPUs for the distinct GPU ids in `JOBS` (not exactly 2), and that the internet is
+  on. Without `runs.yaml`, `runs_manifest.json` lists the exports it finds, not the runs that never arrived.
+- **Public inputs only (B5, M4).** A notebook with a private dataset or another notebook's output attached waited 15
+  minutes or more in the GPU queue, so no private input was attached. The processed cache is optional: if none is
+  attached, the first job builds it under a lock. A resume downloads the earlier run's checkpoints, export and
+  `run_metrics.json` from the repo's `wave2-resume` branch, pinned to one commit, and passes them as
+  `train.resume_from`. The resumed runs keep the original account's owner.
+- **Run layout (B2).** All jobs share `out_dir=/kaggle/working/runs`; the trainer separates them as
+  `<config>-gpu<N>/<seed>/`.
+- **Wall-clock budget (B1).** `train.max_wall_hours` defaults to 10.5 in the configs. Wave 1 used 10.5 and wave 2
+  11.25, both inside Kaggle's 12-hour limit.
+- **F1 equality (B3).** `ml/post` compares its recomputed argmax F1 with the trainer's `test_f1` within 0.001 on the
+  0–1 scale, not 1e-6. The export stores `exp(log p)` while the trainer takes the argmax of log-softmax, so near-ties
+  at 0.5 can flip a few edges; labels are still checked exactly. The trainer logs any difference above 1e-6 as
+  `EXPORT_MISMATCH`; the largest in the recorded lines was 0.0004.
+- **Smoke checks (B6).** `calibrate.py` records the export checks in its `summary.json` for review; it does not assert
+  them. The results and the gate outcomes are in `docs/calibration.md`.
+- **Wave 2 (G4).** Multi-PNA+EU seeds 18 and 42 were resumed and reached 250 epochs. MEGA-PNA was not resumed: both
+  wave-1 seeds peaked on validation at epoch 31, so two new seeds (0 and 1) were trained instead, as the user approved.
+- **Seeds and comparison (M2, §6).** No model reached 3 complete seeds: Multi-PNA+EU has 2 complete seeds and MEGA-PNA
+  4 truncated ones (92 to 99 of 210 epochs). By M2 the §6 criteria are therefore not formally evaluable; the dashboard
+  marks a model preliminary when it has fewer than 3 usable seeds. The models are not compared at the same epoch
+  fraction: MEGA-PNA's runs are truncated and Multi-PNA+EU's are complete. `docs/results.md` reports the §6 outcome
+  with these caveats.
+- **Artifacts (M13).** No release asset or `scripts/fetch_artifacts` was made. The full artifacts are rebuilt with
+  `python -m ml.post.build` from the run exports; the fixtures stay in git. The start command is `node scripts/dev.mjs`
+  (M10).
+- **Invariant tests (M12).** Every validator check now has a mutation test. The invariants were run on the
+  calibration kernel's real output by hand, with `ml.post.build`; no repo test uses real output, which is not in git.
+- **Payment format.** The ablation without `Payment Format` recommended by the research was not run. The README
+  states that ACH carries 87% of the laundering.
+

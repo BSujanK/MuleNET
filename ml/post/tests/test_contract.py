@@ -69,6 +69,20 @@ def test_dangling_edge_id_is_reported(art, name):
     assert any(e.startswith(f"{name}.parquet: 1 edge_id values not in transactions") for e in errors)
 
 
+def test_unknown_split_value_is_reported(art):
+    def relabel_first_row(t):
+        return set_column(t, "split", pa.array(["dev"] + t["split"].to_pylist()[1:]))
+
+    rewrite(art, "transactions", relabel_first_row)
+    errors = validate_artifacts(art)
+    assert "transactions.parquet: column 'split' has values outside ['train', 'val', 'test']: ['dev']" in errors
+
+
+def test_duplicate_edge_id_is_reported(art):
+    rewrite(art, "transactions", lambda t: pa.concat_tables([t, t.slice(0, 1)]))
+    assert "transactions.parquet: edge_id is not unique (1 duplicates)" in validate_artifacts(art)
+
+
 def test_overlapping_splits_are_reported(art):
     def duplicate_first_train_row_as_val(t):
         row = t.filter(pc.equal(t["split"], "train")).slice(0, 1)
@@ -97,6 +111,20 @@ def test_ring_edge_outside_test_window_is_reported(art):
     train_edge = pc.index(pq.read_table(art / "transactions.parquet")["split"], "train").as_py()
     rewrite(art, "ring_edges", lambda t: set_column(t, "edge_id", pa.array([train_edge] + t["edge_id"].to_pylist()[1:], pa.int64())))
     assert "ring_edges.parquet: 1 edges are outside the test split" in validate_artifacts(art)
+
+
+def test_score_edge_outside_test_window_is_reported(art):
+    train_edge = pc.index(pq.read_table(art / "transactions.parquet")["split"], "train").as_py()
+    rewrite(art, "scores", lambda t: set_column(t, "edge_id", pa.array([train_edge] + t["edge_id"].to_pylist()[1:], pa.int64())))
+    assert "scores.parquet: 1 edges are outside the test split" in validate_artifacts(art)
+
+
+def test_unknown_score_model_is_reported(art):
+    rewrite(art, "scores", lambda t: set_column(t, "model", pa.array(["bogus"] + t["model"].to_pylist()[1:])))
+    errors = validate_artifacts(art)
+    expected = ("scores.parquet: column 'model' has values outside "
+                "['multi_pna_eu', 'mega_pna', 'mega_pna_ens', 'gbt_baseline']: ['bogus']")
+    assert expected in errors
 
 
 def edit_metrics(art, fn):
@@ -141,6 +169,35 @@ def test_metrics_default_model_must_have_a_block(art):
     assert "metrics.json: 'default_model' is not a key of 'models'" in validate_artifacts(art)
 
 
+def test_metrics_schema_version_must_match(art):
+    edit_metrics(art, lambda m: m.update(schema_version=1))
+    assert "metrics.json: 'schema_version' must be 2" in validate_artifacts(art)
+
+
+@pytest.mark.parametrize("edit,message", [
+    (lambda m: m.update(tail_cutoff_ts="late"), "'metrics.tail_cutoff_ts' has wrong type str"),
+    (lambda m: m.update(tail_cutoff_ts=True), "'metrics.tail_cutoff_ts' has wrong type bool"),
+    (lambda m: m["models"]["mega_pna"].update(runs={}), "'metrics.models.mega_pna.runs' must be a list"),
+    (lambda m: m.update(models=[]), "'metrics.models' must be an object"),
+    (lambda m: m["models"].clear(), "'metrics.models' must not be empty"),
+    (lambda m: m["models"].update(bogus=m["models"]["mega_pna"]),
+     "'metrics.models.bogus' is not one of ['multi_pna_eu', 'mega_pna', 'mega_pna_ens', 'gbt_baseline']"),
+], ids=["str-for-int", "bool-for-int", "object-for-list", "list-for-object", "empty-models", "unknown-model-key"])
+def test_metrics_wrong_shape_is_reported(art, edit, message):
+    edit_metrics(art, edit)
+    assert f"metrics.json: {message}" in validate_artifacts(art)
+
+
+def test_metrics_missing_file_is_reported(art):
+    (art / "metrics.json").unlink()
+    assert "metrics.json: file is missing" in validate_artifacts(art)
+
+
+def test_metrics_invalid_json_is_reported(art):
+    (art / "metrics.json").write_text("{not json", encoding="utf-8")
+    assert any(e.startswith("metrics.json: invalid JSON (") for e in validate_artifacts(art))
+
+
 def test_flagged_b01_count_must_match_budget(art):
     rewrite(art, "scores", lambda t: set_column(t, "flagged_b01", pa.array([True] * len(t))))
     errors = validate_artifacts(art)
@@ -157,6 +214,18 @@ def test_alerted_1pct_must_be_top_accounts(art):
     rewrite(art, "accounts", alert_lowest_risk_account)
     errors = validate_artifacts(art)
     assert any("alerted_1pct" in e and "expected 4" in e for e in errors)
+
+
+def test_alerted_account_without_test_edges_is_reported(art):
+    def add_alerted_stranger(t):
+        stranger = {"acct_key": "999:nowhere", "risk_max": 0.0, "risk_mean": 0.0, "n_in": 0, "n_out": 0,
+                    "n_flagged": 0, "label_touch": 0, "label_sender": 0, "in_pattern": 0,
+                    "alerted_1pct": True, "ring_id": None}
+        return pa.concat_tables([t, pa.Table.from_pylist([stranger], schema=t.schema)])
+
+    rewrite(art, "accounts", add_alerted_stranger)
+    errors = validate_artifacts(art)
+    assert "accounts.parquet: alerted_1pct accounts without test edges: ['999:nowhere']" in errors
 
 
 def test_alerted_1pct_must_be_highest_risk_when_count_is_right(art):
