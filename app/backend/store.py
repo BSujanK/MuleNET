@@ -50,13 +50,13 @@ class Store:
 
     def _create_usd_view(self) -> None:
         """`edge_usd` gives each transfer's USD-equivalent: its paid amount times the median
-        recv/paid ratio of its currency's transfers received in US dollars. Currencies without
+        recv/paid ratio of its currency's train-day transfers received in US dollars. Currencies without
         such transfers have no rate, so their transfers get NULL."""
         self.connection.execute("""
             CREATE TEMP TABLE usd_rates AS
             SELECT pay_cur AS currency, median(amount_recv / amount_paid)::DOUBLE AS rate
             FROM transactions
-            WHERE recv_cur = 'US Dollar' AND pay_cur <> 'US Dollar' AND amount_paid > 0
+            WHERE recv_cur = 'US Dollar' AND pay_cur <> 'US Dollar' AND amount_paid > 0 AND split = 'train'
             GROUP BY pay_cur
             UNION ALL SELECT 'US Dollar', 1.0::DOUBLE
         """)

@@ -77,6 +77,6 @@ test("replaces the page with the build instructions when the artifacts are missi
   });
   render(<EarlyWarning />);
   const message = await screen.findByText(/Early-warning artifacts have not been built/);
-  expect(message.textContent).toBe("Early-warning artifacts have not been built. Run python -m ml.early.build <artifacts> <data dir>.");
+  expect(message.textContent).toBe("Early-warning artifacts have not been built. Run python -m ml.early.build <artifacts>.");
   expect(screen.queryByLabelText("Alert cadence")).toBeNull();
 });

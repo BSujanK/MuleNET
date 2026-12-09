@@ -54,7 +54,7 @@ export function CaseQueue() {
                 <td><CaseStatusPill status={ring.status} /></td>
                 <td><TableTimestamp value={ring.first_alert_ts} /></td>
                 <td className="numeric">{count(ring.n_accounts)}</td><td className="numeric">{count(ring.n_edges)}</td>
-                <td className="numeric">{usd(ring.usd_total)}</td>
+                <td className="numeric">{usd(ring.usd)}</td>
                 <td className="numeric"><Risk value={ring.max_prob} /></td>
                 <td>{ring.matched_type ? <>{ring.matched_type}{ring.overlap !== null && <span className="muted"> · {percent(ring.overlap)}</span>}</> : <span className="muted">Unmatched</span>}</td>
               </tr>

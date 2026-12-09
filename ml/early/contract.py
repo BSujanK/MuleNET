@@ -37,7 +37,7 @@ EARLY_SCHEMAS: dict[str, pa.Schema] = {
         _field("edge_id", pa.int64()),
         _field("rank", pa.int8()),
         _field("feature", pa.string()),
-        _field("value", pa.float64()),
+        _field("value", pa.float64(), nullable=True),
         _field("contribution", pa.float32()),
     ]),
     "early_rings": pa.schema([

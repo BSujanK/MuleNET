@@ -304,7 +304,7 @@ class GrowthPoint(BaseModel):
 class RingReason(BaseModel):
     feature: str
     label: str
-    mean_value: float
+    mean_value: float | None
     mean_contribution: float
     n_edges: int
 

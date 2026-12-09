@@ -275,7 +275,7 @@ export interface EarlyRing {
   n_edges: number;
   first_alert_ts: number;
   last_ts: number;
-  usd_total: number;
+  usd: number;
   max_prob: number;
   matched_pattern_id: number | null;
   matched_type: string | null;
@@ -317,24 +317,25 @@ export interface EarlyRingEdge {
   usd: number;
   prob: number;
   flagged: boolean;
+  flagged_ctx: boolean;
 }
 
 export interface EarlyReason {
   feature: string;
   label: string;
-  mean_value: number;
+  mean_value: number | null;
   mean_contribution: number;
   n_edges: number;
 }
 
 export interface EarlyRingDetail {
   ring: EarlyRing;
-  accounts: { acct_key: string; n_sent: number; n_received: number }[];
+  accounts: { acct_key: string; sent: number; received: number }[];
   edges: EarlyRingEdge[];
   growth: { ts: number; accounts: number; usd: number }[];
   reasons: EarlyReason[];
-  watchlist: { acct_key: string; score: number; links: number }[];
-  pattern: { pattern_id: number; type: string; overlap: number } | null;
+  watchlist: { rank: number; acct_key: string; score: number; links: number; in_pattern: number }[];
+  matched_pattern: { id: number; type: string; overlap: number } | null;
   narrative: string;
   case: CaseRecord;
 }

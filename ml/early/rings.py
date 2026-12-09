@@ -58,7 +58,9 @@ def match_patterns(rings: pd.DataFrame, ring_edges: pd.DataFrame, patterns: pd.D
 
 def watchlist(rings: pd.DataFrame, ring_edges: pd.DataFrame, alerts: pd.DataFrame, transfers: pd.DataFrame,
               hubs: set[str], pattern_accounts: set[str]) -> tuple[pd.DataFrame, float, float]:
-    """Accounts not yet alerted that personalized PageRank from each ring ranks highest.
+    """Accounts not yet alerted that degree-normalised personalized PageRank from each ring ranks highest.
+
+    Dividing by degree removes plain PageRank's pull toward busy accounts.
 
     transfers: u, v of every transfer up to the end of the window. Returns the watchlist, its share of
     pattern accounts, and the same share among the rings' direct neighbours that are not alerted.
@@ -92,7 +94,7 @@ def watchlist(rings: pd.DataFrame, ring_edges: pd.DataFrame, alerts: pd.DataFram
         for _ in range(ITERATIONS):
             x = RESTART * restart + (1 - RESTART) * (walk_t @ x)
         for j, rid in enumerate(batch):
-            score = np.where(blocked, -1.0, x[:, j])
+            score = np.where(blocked, -1.0, x[:, j] / np.maximum(degree, 1))
             top = np.argsort(-score)[:WATCHLIST]
             top = top[score[top] > 0]
             ring_set = members[rid]

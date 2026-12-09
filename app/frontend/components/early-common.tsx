@@ -6,7 +6,7 @@ import { Status } from "./ui";
 export function EarlyUnavailable() {
   return (
     <Status>
-      Early-warning artifacts have not been built. Run <code className="mono">python -m ml.early.build &lt;artifacts&gt; &lt;data dir&gt;</code>.
+      Early-warning artifacts have not been built. Run <code className="mono">python -m ml.early.build &lt;artifacts&gt;</code>.
     </Status>
   );
 }

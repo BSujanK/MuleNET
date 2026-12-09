@@ -74,7 +74,7 @@ export function EarlyCase({ detail }: { detail: EarlyRingDetail }) {
         <div><dt>First alert (UTC)</dt><dd className="mono">{timestamp(ring.first_alert_ts)}</dd></div>
         <div><dt>Accounts</dt><dd className="mono">{count(ring.n_accounts)}</dd></div>
         <div><dt>Transfers</dt><dd className="mono">{count(ring.n_edges)}</dd></div>
-        <div><dt>USD moved</dt><dd className="mono">{usd(ring.usd_total)}</dd></div>
+        <div><dt>USD moved</dt><dd className="mono">{usd(ring.usd)}</dd></div>
         <div><dt>Matched pattern</dt><dd>{ring.matched_type ?? "Unmatched"}</dd></div>
         {ring.overlap !== null && <div><dt>Overlap</dt><dd className="mono">{percent(ring.overlap)}</dd></div>}
       </dl>
@@ -102,7 +102,7 @@ export function EarlyCase({ detail }: { detail: EarlyRingDetail }) {
           <tbody>{reasons.map((reason) => (
             <tr key={reason.feature}>
               <th scope="row">{reason.label}</th>
-              <td className="numeric">{decimal(reason.mean_value)}</td>
+              <td className="numeric">{reason.mean_value === null ? "–" : decimal(reason.mean_value)}</td>
               <td>
                 <span className="contrib mono" style={{ "--fill": Math.abs(reason.mean_contribution) / strongest } as CSSProperties}>
                   <i aria-hidden="true" />{decimal(reason.mean_contribution)}

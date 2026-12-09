@@ -43,8 +43,8 @@ per-node memory such as TGN is only needed if hourly re-scoring is too slow (ran
 **Split.** The same days as the GNNs: train 1–6 Sep, validation 7–8 Sep, test 9–18 Sep, taken from the `split`
 column of `transactions.parquet`. The tail is `in_tail` (from 11 Sep 00:00 UTC).
 
-**Amounts.** USD-equivalent: `amount_paid` times the currency's median `amount_recv / amount_paid` over transfers
-received in US dollars. Bitcoin and every other currency in the data have such transfers.
+**Amounts.** USD-equivalent: `amount_paid` times the currency's median `amount_recv / amount_paid` over train-day
+transfers received in US dollars. Bitcoin and every other currency in the data have such transfers.
 
 **Hubs.** Accounts with more than 1,000 transfers in the whole data set. They keep their velocity features but are
 left out of the two-hop features, the rings and the watchlist, so one busy account cannot join unrelated groups.
@@ -76,7 +76,8 @@ start, and alerts per test day. 1,000 bootstrap resamples, seed 0.
 
 ## 4. Artifacts
 
-All in the artifacts folder beside the existing ones, written by `python -m ml.early.build <artifacts> <data dir>`.
+All in the artifacts folder beside the existing ones, written by `python -m ml.early.build <artifacts>`. It reads
+`transactions.parquet`, `patterns.parquet`, `scores.parquet` and `metrics.json` from the same folder.
 They are optional: without them the app works as before and the early routes answer 404 `early_unavailable`.
 
 | File | Columns |
