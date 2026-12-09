@@ -6,7 +6,10 @@ Inputs: `--runs`, any tree of run folders holding `export/edge_scores.parquet` a
 (its `edge_map.parquet` and `split_ids.parquet` map edge ids to CSV rows and splits).
 
 Output: six Parquet files and `metrics.json` in `--out`, and `runs_manifest.json` beside it, listing every export
-found with its status (complete, truncated or partial) and any skip reason. It is written even when the build fails.
+found with its status (complete, truncated, partial, or skipped when `run_metrics.json` is missing or invalid) and any
+skip reason. Once the runs folder has been read, the manifest is written even if a later stage fails. When two exports
+have the same model and seed, as a resumed run and its earlier copy do, the one with more epochs is used (then the
+higher validation F1), and the other is marked "superseded".
 
 - `build.py`: the command; stages the output and validates it before replacing `--out`.
 - `transactions.py`: joins the raw CSV through the edge map, finds the tail cut-off, and joins the pattern file.

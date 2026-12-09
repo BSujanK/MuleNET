@@ -12,7 +12,8 @@ loads their predictions into a FastAPI and Next.js dashboard.
 - **A replica of IBM's Multi-PNA+EU** (Multi-GNN, AAAI 2024) scores 68.40 ± 1.54 test F1 against the published 68.16 ± 2.65.
 - **MEGA-PNA** (MEGA-GNN, TMLR) scores 75.98 ± 1.33 against the published 74.01 ± 1.55. Averaging four seeds gives 77.59.
 - **Mule rings.** Flagged accounts are grouped into 180 rings. For 175 of the 183 laundering patterns active in the
-  test days, at least half the pattern's accounts are alerted.
+  test days, at least half the pattern's accounts are alerted. Under the stricter test, at least one of the pattern's
+  transfers among the top 0.1% of scores, 123 of 183 are caught.
 - **Free GPUs only.** Every model was trained on Kaggle T4s, with checkpoints that let a run continue in a new session.
 
 ## Results

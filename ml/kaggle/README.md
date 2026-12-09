@@ -17,5 +17,5 @@ Results: [docs/calibration.md](../../docs/calibration.md).
 It clones the repo at `COMMIT`, builds a uv environment with PyTorch Geometric and the `ports_cpp` extension, and
 starts the jobs. If a `processed_cache` happens to be attached under `/kaggle/input` it is reused; otherwise the
 first job preprocesses the CSV under a lock. If any job exits with an error in the first 30 minutes, all jobs are
-stopped. Outputs: `/kaggle/working/runs/<config>/<seed>/` per job, and `/kaggle/working/wave/` with `summary.json`
+stopped. Outputs: `/kaggle/working/runs/<config>-gpu<N>/<seed>/` per job, and `/kaggle/working/wave/` with `summary.json`
 (step return codes, host, resume source, exported metrics, `EXPORT_MISMATCH` lines), `setup.log` and one log per job.

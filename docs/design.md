@@ -103,9 +103,9 @@ The user is submitting a deep-learning prototype that replicates IBM Research's 
 **HTTP API** (all GET, JSON, cursor pagination `?limit=<=500&cursor=` on the list routes):
 - `/api/health`
 - `/api/metrics`
-- `/api/overview/series`, `/api/overview/histogram`, `/api/overview/patterns`: the Overview panels, each with `model=` (the histogram also takes `bins=`, the series `bucket=hour`)
+- `/api/overview/series`, `/api/overview/histogram`, `/api/overview/patterns`: the Overview panels. Series and histogram take `model=` (the histogram also `bins=`, the series `bucket=hour`); `patterns` accepts `model=` but always reports the default model, because accounts and rings are built with it
 - `/api/activity?model=`: the latest flagged test transactions, for the Overview alert list
-- `/api/search?q=`: accounts, transactions and rings matching a search
+- `/api/search?q=`: up to 8 matches, an exact transaction id first, then accounts whose key starts with `q` (case-insensitive)
 - `/api/transactions?model=&min_prob=&label=&pay_format=&from_ts=&to_ts=&flagged=threshold|b01&sort=prob|ts`
 - `/api/transactions/{edge_id}`
 - `/api/accounts?sort=risk_max|n_flagged&alerted=`
@@ -259,6 +259,10 @@ as the plan it was; S8 (live scoring) was not built.
   (M10).
 - **Invariant tests (M12).** Every validator check now has a mutation test. The invariants were run on the
   calibration kernel's real output by hand, with `ml.post.build`; no repo test uses real output, which is not in git.
+- **Epoch targets (B7, G2).** The configs keep `max_epoch: 400`; the wave scripts set 210 epochs for MEGA-PNA and
+  250 for Multi-PNA+EU. The reason for these values was not recorded. `docs/calibration.md` gives E against both.
+- **Ring-recall headline.** The research proposed Recipe B as the headline. The Overview leads with Recipe A, with B
+  beside it; the README, the Model card and `docs/results.md` report both, with and without the tail.
 - **Payment format.** The ablation without `Payment Format` recommended by the research was not run. The README
   states that ACH carries 87% of the laundering.
 

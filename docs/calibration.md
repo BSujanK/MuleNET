@@ -32,15 +32,17 @@ so the 24 GB condition was not checked; no run failed for memory.
 
 ## Epoch budget (gate G2)
 
-Measured on the training runs, as total training seconds over epochs run, evaluation included:
+The configs keep the papers' `max_epoch: 400`. The wave scripts override it per job with a target of 210 epochs for
+MEGA-PNA and 250 for Multi-PNA+EU (`optim.max_epoch` from `JOBS`); the reason for these two values was not recorded.
+E is measured on wave 1, which had a 10.5-hour budget, with evaluation included:
 
-| Model | Seconds per epoch | Epochs in 10.5 h (E) | Configured epochs | E as a share |
+| Model | Seconds per epoch | Epochs reached in 10.5 h (E) | E against the target | E against the config's 400 |
 |---|---|---|---|---|
-| MEGA-PNA | about 403 | about 94 | 210 | about 45% |
-| Multi-PNA+EU | about 300 | about 126 | 250 | about 50% |
+| MEGA-PNA | about 405 | 92 | 44% of 210 | 23% |
+| Multi-PNA+EU | about 300 | 124 | 49.6% of 250 | 31% |
 
-Both fell in the 15–50% band, so **G2 kept the configured epochs and labelled the runs truncated**. Wave 1 used a
-10.5-hour budget and wave 2 used 11.25 hours.
+Both fell in the 15–50% band against either base, so **G2 kept the configuration and labelled the runs truncated**.
+Wave 2 used an 11.25-hour budget, and the two resumed Multi-PNA+EU runs reached their 250-epoch target.
 
 ## Wave 2 (gate G4)
 

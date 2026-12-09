@@ -6,7 +6,7 @@ A job listed in RESUME continues from the checkpoint files of its earlier run (t
 edge_scores.parquet and run_metrics.json), downloaded from RESUME_BASE, the repo's wave2-resume branch pinned to
 one commit, so no private input is attached to the notebook.
 A RESUME entry maps (model, seed) to (folder under RESUME_BASE, checkpoint file names).
-Output: /kaggle/working/runs/<cfg>/<seed>/ per job, plus /kaggle/working/wave/summary.json.
+Output: /kaggle/working/runs/<cfg>-gpu<N>/<seed>/ per job, plus /kaggle/working/wave/summary.json.
 """
 import glob
 import json
