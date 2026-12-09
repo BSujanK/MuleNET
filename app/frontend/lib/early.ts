@@ -44,6 +44,7 @@ export const interval = (bounds: [number, number] | null, format: (value: number
 export const percentOrDash = (value: number | null | undefined) => orDash(value, percent);
 export const hoursOrDash = (value: number | null | undefined) => orDash(value, hours);
 export const countOrDash = (value: number | null | undefined) => orDash(value, count);
+export const wholeOrDecimal = (value: number) => (Number.isInteger(value) ? count(value) : decimal(value));
 
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 export const usd = (value: number) => dollars.format(value);

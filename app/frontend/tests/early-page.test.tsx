@@ -23,7 +23,7 @@ test("shows the KPIs of the selected row and switches rows when the cadence chan
   expect(within(kpis).getByText("52.3%")).toBeTruthy();
   expect(within(kpis).getByText("95% interval 40.0% to 60.0% ·", { exact: false })).toBeTruthy();
   expect(within(kpis).getByText("5.00 h")).toBeTruthy();
-  expect(within(kpis).getByText("105.00")).toBeTruthy();
+  expect(within(kpis).getByText("105")).toBeTruthy();
 
   await userEvent.selectOptions(screen.getByLabelText("Alert cadence"), "realtime");
   const realtime = screen.getByRole("region", { name: "Early warning + context, real time" });

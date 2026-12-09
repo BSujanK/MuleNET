@@ -3,9 +3,9 @@
 import { useState } from "react";
 import {
   cadenceLabel, cadences, countOrDash, criteria, hours, hoursOrDash, isEarlyUnavailable, median, percentOrDash,
-  scorerLabel, scorers, subsets, usd, interval,
+  scorerLabel, scorers, subsets, usd, interval, wholeOrDecimal,
 } from "../lib/early";
-import { count, decimal, percent } from "../lib/format";
+import { count, percent } from "../lib/format";
 import { useApi } from "../lib/use-api";
 import type {
   EarlyCadence, EarlyCriterion, EarlyScorer, EarlySubset, EarlySummary, EarlySummaryRow, PatternOutcome,
@@ -98,10 +98,10 @@ function Kpis({ row }: { row: EarlySummaryRow }) {
       </div>
       <dl className="inline-facts overview-facts">
         <div><dt>Median share of transfers already made at the alert</dt><dd className="mono">{percentOrDash(row.median_transfer_share)}</dd></div>
-        <div><dt>Median accounts involved at the alert</dt><dd className="mono">{row.median_accounts_at_alert === null ? "–" : decimal(row.median_accounts_at_alert)}</dd></div>
+        <div><dt>Median accounts involved at the alert</dt><dd className="mono">{row.median_accounts_at_alert === null ? "–" : wholeOrDecimal(row.median_accounts_at_alert)}</dd></div>
         <div><dt>USD moved before the alert, as a share</dt><dd className="mono">{percentOrDash(row.usd_before_share)}</dd></div>
         <div><dt>Caught within 24 hours</dt><dd className="mono">{percentOrDash(row.caught_within_24h)}</dd></div>
-        <div><dt>Alerts per day</dt><dd className="mono">{decimal(row.alerts_per_day)}</dd></div>
+        <div><dt>Alerts per day</dt><dd className="mono">{count(Math.round(row.alerts_per_day))}</dd></div>
       </dl>
     </>
   );
@@ -129,7 +129,7 @@ function Comparison({ data, choices }: { data: EarlySummary; choices: Choices })
             <td className="numeric">{percentOrDash(row?.catch_rate)}</td>
             <td className="numeric">{hoursOrDash(row?.median_lead_hours)}</td>
             <td className="numeric">{percentOrDash(row?.median_transfer_share)}</td>
-            <td className="numeric">{row ? decimal(row.alerts_per_day) : "–"}</td>
+            <td className="numeric">{row ? count(Math.round(row.alerts_per_day)) : "–"}</td>
           </tr>
         );
       }))}</tbody>
