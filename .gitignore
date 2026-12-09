@@ -16,3 +16,6 @@ docs/*-task.md
 
 # EGM drift reports stay local
 *_DRIFT_REPORT.md
+
+# Local case-management database
+.mulenet/

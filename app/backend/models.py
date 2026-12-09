@@ -2,7 +2,13 @@
 
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
+
+from ml.early.contract import CASE_ACTIONS, CASE_LABELS, CASE_STATUSES
+
+CaseStatus = Literal[*CASE_STATUSES]
+CaseLabel = Literal[*CASE_LABELS]
+CaseAction = Literal[*CASE_ACTIONS]
 
 
 class Health(BaseModel):
@@ -211,6 +217,150 @@ class RingDetail(BaseModel):
 class TruncatedRingDetail(RingDetail):
     truncated: Literal[True]
     n_nodes_total: int
+
+
+class EarlyRing(BaseModel):
+    ring_id: int
+    n_accounts: int
+    n_edges: int
+    first_alert_ts: int
+    last_ts: int
+    usd: float
+    max_prob: float
+    matched_pattern_id: int | None
+    matched_type: str | None
+    overlap: float | None
+    status: CaseStatus
+
+
+class TimelineRing(BaseModel):
+    ring_id: int
+    n_accounts: int
+    n_edges: int
+    first_alert_ts: int
+    last_ts: int
+    usd: float
+    max_prob: float
+    matched_type: str | None
+
+
+class HourlyAlerts(BaseModel):
+    ts: int
+    alerts: int
+
+
+class EarlyTimeline(BaseModel):
+    at: int
+    alerts: int
+    rings: list[TimelineRing]
+    hourly: list[HourlyAlerts]
+
+
+class Earliness(BaseModel):
+    scorer: str
+    cadence: str
+    criterion: str
+    subset: str
+    pattern_id: int
+    type: str
+    start_ts: int
+    end_ts: int
+    n_transfers: int
+    n_accounts: int
+    usd_total: float
+    caught: bool
+    detect_ts: int | None
+    lead_hours: float | None
+    transfers_at_alert: int | None
+    accounts_at_alert: int | None
+    usd_at_alert: float | None
+
+
+class RingAccount(BaseModel):
+    acct_key: str
+    sent: int
+    received: int
+
+
+class EarlyEdge(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    edge_id: int
+    ts: int
+    from_: str = Field(alias="from")
+    to: str
+    usd: float | None
+    prob: float
+    flagged: bool
+    flagged_ctx: bool
+
+
+class GrowthPoint(BaseModel):
+    ts: int
+    accounts: int
+    usd: float
+
+
+class RingReason(BaseModel):
+    feature: str
+    label: str
+    mean_value: float
+    mean_contribution: float
+    n_edges: int
+
+
+class WatchlistAccount(BaseModel):
+    rank: int
+    acct_key: str
+    score: float
+    links: int
+    in_pattern: int
+
+
+class MatchedPattern(BaseModel):
+    id: int
+    type: str
+    overlap: float
+
+
+class CaseEvent(BaseModel):
+    id: int
+    at: str
+    analyst: str
+    action: CaseAction
+    status: CaseStatus | None
+    label: CaseLabel | None
+    note: str | None
+
+
+class Case(BaseModel):
+    ring_id: int
+    status: CaseStatus
+    assignee: str | None
+    label: CaseLabel | None
+    events: list[CaseEvent]
+
+
+class CaseEventIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    analyst: str = Field(min_length=1, max_length=64)
+    action: CaseAction
+    status: CaseStatus | None = None
+    label: CaseLabel | None = None
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class EarlyRingDetail(BaseModel):
+    ring: EarlyRing
+    accounts: list[RingAccount]
+    edges: list[EarlyEdge]
+    growth: list[GrowthPoint]
+    reasons: list[RingReason]
+    watchlist: list[WatchlistAccount]
+    matched_pattern: MatchedPattern | None
+    narrative: str
+    case: Case
 
 
 class Page[T](BaseModel):

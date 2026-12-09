@@ -1,29 +1,37 @@
 """FastAPI entry point for the MuleNet analyst dashboard."""
 
+from collections import Counter
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 import json
 import logging
 from pathlib import Path
 import os
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from ml.early.contract import (
+    CADENCES, CASE_STATUSES, CRITERIA, EARLY_SCORERS, SUBSETS, has_early, validate_early,
+)
 from ml.post.contract import validate_artifacts
 
+from .cases import CaseStore
 from .models import (
-    Account, AccountDetail, ErrorResponse, Health, Metrics, OverviewPatterns, OverviewSeries,
-    Page, ProbabilityBin, Ring, RingDetail, ScoredTransaction, SearchMatch, TransactionDetail,
-    TruncatedRingDetail,
+    Account, AccountDetail, Case, CaseEventIn, Earliness, EarlyRing, EarlyRingDetail, EarlyTimeline,
+    ErrorResponse, Health, Metrics, OverviewPatterns, OverviewSeries, Page, ProbabilityBin, Ring,
+    RingDetail, ScoredTransaction, SearchMatch, TransactionDetail, TruncatedRingDetail,
 )
+from .narrative import draft_narrative
 from .store import InvalidCursor, Store
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ARTIFACTS = ROOT / "artifacts" / "fixtures"
+DEFAULT_CASES = ROOT / ".mulenet" / "cases.sqlite"
 NODE_CAP = 300
 INT64_MIN = -(2**63)
 INT64_MAX = 2**63 - 1
@@ -31,7 +39,29 @@ logger = logging.getLogger(__name__)
 ModelName = Literal["multi_pna_eu", "mega_pna", "mega_pna_ens", "gbt_baseline"]
 Limit = Annotated[int, Query(ge=1, le=500)]
 Cursor = Annotated[str | None, Query(max_length=4096)]
+EarlyScorer = Literal[*EARLY_SCORERS]
+Cadence = Literal[*CADENCES]
+Criterion = Literal[*CRITERIA]
+Subset = Literal[*SUBSETS]
+CaseStatusName = Literal[*CASE_STATUSES]
 Timestamp = Annotated[int | None, Query(ge=INT64_MIN, le=INT64_MAX)]
+
+
+@dataclass
+class Early:
+    summary: dict
+    labels: dict[str, str]
+    cases: CaseStore
+
+
+class EarlyUnavailable(Exception):
+    pass
+
+
+def load_early(directory: Path) -> Early:
+    summary = json.loads((directory / "early.json").read_text(encoding="utf-8"))
+    labels = {row["feature"]: row["label"] for row in summary["features"]}
+    return Early(summary, labels, CaseStore(Path(os.environ.get("MULENET_CASES", DEFAULT_CASES))))
 
 
 def load_metrics(directory: Path, store: Store) -> Metrics:
@@ -59,9 +89,14 @@ async def lifespan(app: FastAPI):
     errors = validate_artifacts(artifact_dir)
     if errors:
         raise RuntimeError("Artifact validation failed:\n" + "\n".join(errors))
+    if has_early(artifact_dir):
+        early_errors = validate_early(artifact_dir)
+        if early_errors:
+            raise RuntimeError("Early-warning artifact validation failed:\n" + "\n".join(early_errors))
     with Store.open(artifact_dir) as store:
         app.state.store = store
         app.state.metrics = load_metrics(artifact_dir, store)
+        app.state.early = load_early(artifact_dir) if store.early else None
         yield
 
 
@@ -90,6 +125,11 @@ def create_service() -> FastAPI:
     async def cursor_error(_request: Request, exc: InvalidCursor):
         return error_response(400, "bad_request", str(exc))
 
+    @service.exception_handler(EarlyUnavailable)
+    async def early_unavailable(_request: Request, _exc: EarlyUnavailable):
+        return error_response(404, "early_unavailable",
+                              "The early-warning artifacts are not available in this deployment.")
+
     @service.exception_handler(StarletteHTTPException)
     async def http_error(_request: Request, exc: StarletteHTTPException):
         codes = {400: "bad_request", 404: "not_found", 405: "method_not_allowed"}
@@ -109,7 +149,8 @@ def create_service() -> FastAPI:
     service.add_middleware(
         CORSMiddleware,
         allow_origins=[os.environ.get("MULENET_FRONTEND_ORIGIN", "http://localhost:3000")],
-        allow_methods=["GET"],
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
     )
     return service
 
@@ -122,9 +163,18 @@ def get_metrics(request: Request) -> Metrics:
     return request.app.state.metrics
 
 
+def get_early(request: Request) -> Early:
+    early = request.app.state.early
+    if early is None:
+        raise EarlyUnavailable
+    return early
+
+
 Db = Annotated[Store, Depends(get_store)]
 ArtifactMetrics = Annotated[Metrics, Depends(get_metrics)]
+EarlyArtifacts = Annotated[Early, Depends(get_early)]
 app = create_service()
+early_routes = APIRouter(dependencies=[Depends(get_early)])
 
 
 def find(store: Store, table: str, key: str, value: int | str) -> dict:
@@ -381,3 +431,180 @@ def ring_detail(ring_id: int, store: Db, data: ArtifactMetrics):
     if total > NODE_CAP:
         result.update(truncated=True, n_nodes_total=total)
     return result
+
+
+EARLY_RING_COLUMNS = """
+    r.ring_id, r.n_accounts, r.n_edges, r.first_alert_ts, r.last_ts, r.usd_total AS usd, r.max_prob,
+    r.matched_pattern_id, r.matched_type, r.overlap
+"""
+EARLY_RING_SORTS = {
+    "first_alert": ("first_alert_ts", int), "usd": ("usd", float),
+    "size": ("n_accounts", int), "risk": ("max_prob", float),
+}
+RING_EDGES = """
+    SELECT re.ring_id, t.edge_id, t.ts, t.from_bank || ':' || t.from_acct AS src,
+           t.to_bank || ':' || t.to_acct AS dst, s.prob, s.flagged, s.flagged_ctx, u.usd
+    FROM early_ring_edges re
+    JOIN transactions t USING (edge_id) JOIN early_scores s USING (edge_id)
+    LEFT JOIN edge_usd u USING (edge_id)
+"""
+
+
+def find_early_ring(store: Store, ring_id: int) -> dict:
+    if not -(2**31) <= ring_id < 2**31:
+        raise HTTPException(400, "ring_id is outside the signed 32-bit range.")
+    rows = store.rows(f"SELECT {EARLY_RING_COLUMNS} FROM early_rings r WHERE r.ring_id = ?", [ring_id])
+    if not rows:
+        raise HTTPException(404, f"No record found for ring_id {ring_id}.")
+    return rows[0]
+
+
+@early_routes.get("/api/early/summary")
+def early_summary(early: EarlyArtifacts) -> dict:
+    return early.summary
+
+
+@early_routes.get("/api/early/patterns", response_model=list[Earliness])
+def early_patterns(
+    store: Db,
+    scorer: EarlyScorer = "early_ctx",
+    cadence: Cadence = "hourly",
+    criterion: Criterion = "edge",
+    subset: Subset = "all",
+):
+    return store.rows("""
+        SELECT * FROM earliness
+        WHERE scorer = ? AND cadence = ? AND criterion = ? AND subset = ?
+        ORDER BY start_ts, pattern_id
+    """, [scorer, cadence, criterion, subset])
+
+
+@early_routes.get("/api/early/timeline", response_model=EarlyTimeline)
+def early_timeline(store: Db, early: EarlyArtifacts, at: Timestamp = None):
+    start, end = early.summary["window"]["start_ts"], early.summary["window"]["end_ts"]
+    if at is None:
+        at = end
+    if not start <= at <= end:
+        raise HTTPException(400, f"at must lie within the window {start} to {end}.")
+    rings = store.rows(f"""
+        WITH so_far AS ({RING_EDGES} WHERE s.flagged_ctx AND t.ts <= ?),
+        accounts AS (
+            SELECT ring_id, count(DISTINCT account) AS n_accounts
+            FROM (SELECT ring_id, src AS account FROM so_far UNION ALL SELECT ring_id, dst FROM so_far)
+            GROUP BY ring_id
+        ),
+        totals AS (
+            SELECT ring_id, count(*) AS n_edges, min(ts) AS first_alert_ts, max(ts) AS last_ts,
+                   coalesce(sum(usd), 0) AS usd, max(prob) AS max_prob
+            FROM so_far GROUP BY ring_id
+        )
+        SELECT totals.*, accounts.n_accounts, r.matched_type
+        FROM totals JOIN accounts USING (ring_id) JOIN early_rings r USING (ring_id)
+        ORDER BY first_alert_ts DESC, ring_id
+    """, [at])
+    alerts = store.rows("""
+        SELECT t.ts // 3600 * 3600 AS hour, count(*) FILTER (WHERE t.ts <= ?) AS so_far, count(*) AS alerts
+        FROM early_scores s JOIN transactions t USING (edge_id) WHERE s.flagged_ctx GROUP BY 1
+    """, [at])
+    per_hour = {row["hour"]: row["alerts"] for row in alerts}
+    return {
+        "at": at,
+        "alerts": sum(row["so_far"] for row in alerts),
+        "rings": rings,
+        "hourly": [{"ts": hour, "alerts": per_hour.get(hour, 0)}
+                   for hour in range(start // 3600 * 3600, end // 3600 * 3600 + 3600, 3600)],
+    }
+
+
+@early_routes.get("/api/early/rings", response_model=Page[EarlyRing])
+def early_rings(
+    store: Db,
+    early: EarlyArtifacts,
+    status: CaseStatusName | None = None,
+    sort: Literal["first_alert", "usd", "size", "risk"] = "first_alert",
+    limit: Limit = 50,
+    cursor: Cursor = None,
+):
+    statuses = early.cases.statuses()
+    query = f"""
+        WITH state AS (SELECT unnest(?::INTEGER[]) AS ring_id, unnest(?::VARCHAR[]) AS status)
+        SELECT {EARLY_RING_COLUMNS}, coalesce(state.status, 'new') AS status
+        FROM early_rings r LEFT JOIN state USING (ring_id)
+    """
+    params = [list(statuses), list(statuses.values())]
+    if status is not None:
+        query += " WHERE coalesce(state.status, 'new') = ?"
+        params.append(status)
+    column, rank_type = EARLY_RING_SORTS[sort]
+    return store.page(query, params, sort=column, key="ring_id", limit=limit, cursor=cursor,
+                      rank_type=rank_type, scope_params=[status])
+
+
+@early_routes.get("/api/early/rings/{ring_id}", response_model=EarlyRingDetail)
+def early_ring(ring_id: int, store: Db, early: EarlyArtifacts):
+    ring = find_early_ring(store, ring_id)
+    edges = store.rows(f"""
+        SELECT edge_id, ts, src AS "from", dst AS "to", usd, prob, flagged, flagged_ctx
+        FROM ({RING_EDGES} WHERE re.ring_id = ?) AS ring_edges ORDER BY ts, edge_id
+    """, [ring_id])
+    sent = Counter(edge["from"] for edge in edges)
+    received = Counter(edge["to"] for edge in edges)
+    accounts = sorted(
+        ({"acct_key": key, "sent": sent[key], "received": received[key]} for key in sent.keys() | received.keys()),
+        key=lambda account: (-account["sent"] - account["received"], account["acct_key"]),
+    )
+    members, usd, growth = set(), 0.0, []
+    for edge in edges:
+        members.update((edge["from"], edge["to"]))
+        usd += edge["usd"] or 0.0
+        growth.append({"ts": edge["ts"], "accounts": len(members), "usd": usd})
+    reasons = store.rows("""
+        SELECT r.feature, avg(r.value) AS mean_value, avg(r.contribution) AS mean_contribution,
+               count(*) AS n_edges
+        FROM early_reasons r JOIN early_ring_edges re USING (edge_id)
+        WHERE re.ring_id = ? GROUP BY r.feature ORDER BY sum(r.contribution) DESC, r.feature LIMIT 5
+    """, [ring_id])
+    for reason in reasons:
+        reason["label"] = early.labels[reason["feature"]]
+    watchlist = store.rows("""
+        SELECT rank, acct_key, score, links, in_pattern FROM early_watchlist WHERE ring_id = ? ORDER BY rank
+    """, [ring_id])
+    matched = None
+    if ring["matched_pattern_id"] is not None:
+        matched = {"id": ring["matched_pattern_id"], "type": ring["matched_type"], "overlap": ring["overlap"]}
+    case = early.cases.case(ring_id)
+    return {
+        "ring": {**ring, "status": case["status"]},
+        "accounts": accounts,
+        "edges": edges,
+        "growth": growth,
+        "reasons": reasons,
+        "watchlist": watchlist,
+        "matched_pattern": matched,
+        "narrative": draft_narrative(
+            ring=ring, accounts=accounts, reasons=reasons, matched_pattern=matched,
+            unrated_transfers=sum(edge["usd"] is None for edge in edges),
+        ),
+        "case": case,
+    }
+
+
+@early_routes.get("/api/cases/{ring_id}", response_model=Case)
+def get_case(ring_id: int, store: Db, early: EarlyArtifacts):
+    find_early_ring(store, ring_id)
+    return early.cases.case(ring_id)
+
+
+REQUIRED_BY_ACTION = {"status": "status", "assign": "note", "note": "note", "feedback": "label"}
+
+
+@early_routes.post("/api/cases/{ring_id}/events", response_model=Case, status_code=201)
+def add_case_event(ring_id: int, event: CaseEventIn, store: Db, early: EarlyArtifacts):
+    find_early_ring(store, ring_id)
+    required = REQUIRED_BY_ACTION[event.action]
+    if not getattr(event, required):
+        raise HTTPException(400, f"{required} is required for a {event.action} action.")
+    return early.cases.append(ring_id, **event.model_dump())
+
+
+app.include_router(early_routes)

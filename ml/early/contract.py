@@ -86,6 +86,10 @@ EARLY_SCHEMAS: dict[str, pa.Schema] = {
 }
 EARLY_FILES = (*(f"{name}.parquet" for name in EARLY_SCHEMAS), "early.json")
 
+
+def has_early(directory: Path) -> bool:
+    return all((Path(directory) / name).is_file() for name in EARLY_FILES)
+
 _INT = (int,)
 _NUM = (int, float)
 _NUM_OR_NULL = (int, float, type(None))
