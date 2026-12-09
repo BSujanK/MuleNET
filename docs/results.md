@@ -62,6 +62,69 @@ From 11 Sep 2022 00:00 UTC the test days hold 1,108 transfers, 655 of them laund
 0.13% of the test transfers. Scores with and without it are both given above. Under measure B the tail takes 506 of
 the 864 places in the top 0.1%, which is why B rises from 67.2% to 96.0% when the tail is removed.
 
+## Early warning
+
+How soon each laundering pattern is flagged, from [early-warning.md](early-warning.md). The early-warning model is a
+gradient-boosted tree on 53 features. Each transfer's features use only the transfer itself and transfers from earlier
+minutes: AMLworld timestamps are whole minutes and do not say which of two same-minute transfers came first. Thresholds
+were chosen on the validation days. The GNN ensemble is shown for comparison, but its test scores were computed with
+the whole test window in view, so its earliness is an upper bound, not something it could have done on the day.
+
+| Model | Test F1 | Precision | Recall | PR-AUC | Without the tail |
+|---|---|---|---|---|---|
+| Early warning | 57.99 | 51.8% | 65.8% | 0.632 | 40.73 |
+| Early warning + context rule | 58.22 | | | | |
+
+The context rule also alerts a transfer scoring at least 0.045 (the threshold is 0.151) when either account had an alert
+in the 72 hours before its minute.
+
+A pattern is caught when one of its own transfers is alerted. "All" is the 86 patterns that start in the test days;
+"before the tail" is the 79 that start before 11 Sep, counting only alerts and transfers before it. Intervals are 95%
+bootstrap intervals over patterns (1,000 resamples). "At its first transfer" counts patterns whose first alert was
+raised in the minute of their first transfer; the next column is the median wait for the others.
+
+| Alerts sent hourly | Caught | At its first transfer | Median hours to first alert | Median hours, the rest | USD already moved | Alerts per day |
+|---|---|---|---|---|---|---|
+| Early warning + context, all | 81 of 86 (94.2%, 88.4–98.8) | 57 | 0.73 (0.54–0.82) | 9.3 | 14.1% | 226 |
+| Early warning, all | 78 of 86 (90.7%, 83.7–96.5) | 53 | 0.75 (0.60–0.85) | 8.2 | 14.1% | 211 |
+| GNN ensemble (upper bound), all | 78 of 86 (90.7%, 83.7–96.5) | 73 | 0.53 (0.39–0.72) | 7.0 | 9.5% | 151 |
+| Early warning + context, before the tail | 70 of 79 (88.6%, 81.0–94.9) | 51 | 0.73 (0.55–0.82) | 4.9 | 68.5% | 776 |
+
+- At the median, two accounts are involved when the first alert fires.
+- Sending alerts once a day instead of hourly moves the median first alert from 0.73 to 12.7 hours after a pattern
+  starts, and the USD already moved from 14.1% to 20.4%.
+- Before the tail the picture is worse: the median caught pattern has made two thirds of its transfers, and 68.5% of
+  the money has moved, by the first alert.
+- Alerts per day differ by subset because nearly all test transfers (862,792 of 863,900) and 1,551 of the 2,185
+  context-rule alerts fall on 9 and 10 Sep, while "all" divides by the full window.
+
+**Where the early alerts come from.** All 86 patterns open with an ACH transfer. ACH transfers are 0.58%, 0.76% and
+0.70% laundering in the train, validation and test days, against 0.04% or less for every other payment format, and the
+payment format carries 30% of the model's gain. The ablations below rebuild the model without the payment format
+(`--drop pay_format,pay_cur`) and with same-minute transfers visible (`--same-minute`). Patterns columns are the
+context rule with hourly alerts.
+
+| Variant | Test F1 | Without the tail | PR-AUC | Caught | At its first transfer | Median hours to first alert | Alerts per day |
+|---|---|---|---|---|---|---|---|
+| Earlier minutes only (the model above) | 57.99 | 40.73 | 0.632 | 81 of 86 | 57 | 0.73 | 226 |
+| Same minute visible | 65.04 | 49.98 | 0.688 | 81 of 86 | 70 | 0.57 | 187 |
+| Earlier minutes, no payment format | 29.27 | 16.12 | 0.452 | 81 of 86 | 43 | 0.88 | 651 |
+| Same minute visible, no payment format | 40.17 | 25.26 | 0.519 | 81 of 86 | 64 | 0.68 | 462 |
+
+- Without the payment format F1 halves and the alert volume triples, but the same 81 patterns are still caught, so
+  pair history, amounts and recent inflows find the patterns at a cost in false alerts.
+- Letting a transfer see the rest of its minute adds 7 F1 points. 769 of the 1,611 test laundering transfers (48%) have
+  another transfer into the sender's account in the same minute, 756 of them from the account to itself, against 2.9%
+  of normal transfers. A system that knows the order of transfers within a minute could use that; this data does not
+  give the order, so the default model leaves it out.
+
+**Rings.** Alerted transfers form 175 connected rings of at least three non-hub accounts. 117 share at least one
+transfer with a known pattern, and 62 overlap one by half or more (edge Jaccard).
+
+**Watchlist.** For each ring, the unalerted accounts ranked highest by personalized PageRank from the ring. 6.5% of
+watchlist accounts are laundering accounts, below the 9.3% of a ring's direct unalerted neighbours, so on this data
+the ranking does not beat the plain neighbour list.
+
 ## Success criteria
 
 The design set four criteria before any results (`docs/design.md` §6). Its rule M2 makes them formally not evaluable

@@ -19,3 +19,4 @@ docs/*-task.md
 
 # Local case-management database
 .mulenet/
+.claude/

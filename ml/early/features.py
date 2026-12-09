@@ -1,4 +1,9 @@
-"""Causal per-transfer features: each transfer sees only transfers at or before its own minute."""
+"""Causal per-transfer features.
+
+Each transfer sees itself and the transfers of earlier minutes. AMLworld timestamps are whole minutes and do not order
+transfers within a minute, so other transfers of the same minute are left out. `same_minute=True` keeps them, as an
+ablation.
+"""
 
 from __future__ import annotations
 
@@ -54,7 +59,7 @@ def load_transfers(db: duckdb.DuckDBPyConnection, transactions_path: str) -> Non
     """, [HUB_DEGREE])
 
 
-def _account_features(db: duckdb.DuckDBPyConnection) -> None:
+def _account_features(db: duckdb.DuckDBPyConnection, same_minute: bool) -> None:
     """Per-account statistics over trailing windows, evaluated at every transfer an account takes part in."""
     db.execute("""
         CREATE OR REPLACE TABLE ev AS
@@ -62,35 +67,44 @@ def _account_features(db: duckdb.DuckDBPyConnection) -> None:
         UNION ALL
         SELECT edge_id, ts, v, u, 0, usd FROM tx
     """)
-    windows = ",\n".join(
-        f"w{name} AS (PARTITION BY acct ORDER BY ts RANGE BETWEEN {seconds} PRECEDING AND CURRENT ROW)"
-        for name, seconds in WINDOWS.items()
-    )
+    # Strict mode counts earlier minutes through the window and adds the transfer's own part by hand. DuckDB 2.0.1
+    # crashes on EXCLUDE TIES over the full data, so the frames end at 1 PRECEDING instead.
+    end = "CURRENT ROW" if same_minute else "1 PRECEDING"
+    own_out, own_in = ("0", "0") if same_minute else ("out", "(1 - out)")
+    windows = [f"w{name} AS (PARTITION BY acct ORDER BY ts RANGE BETWEEN {seconds} PRECEDING AND {end})"
+               for name, seconds in WINDOWS.items()]
+    if not same_minute:
+        windows += [f"seen{name} AS (PARTITION BY acct, out, other ORDER BY ts "
+                    f"RANGE BETWEEN {seconds} PRECEDING AND 1 PRECEDING)" for name, seconds in WINDOWS.items()]
     stats = []
     for name in WINDOWS:
+        first_out = "" if same_minute else f" + (out = 1 AND max(ts) OVER seen{name} IS NULL)::INT"
+        first_in = "" if same_minute else f" + (out = 0 AND max(ts) OVER seen{name} IS NULL)::INT"
         stats += [
-            f"count(*) FILTER (WHERE out = 1) OVER w{name} AS n_out_{name}",
-            f"count(*) FILTER (WHERE out = 0) OVER w{name} AS n_in_{name}",
-            f"coalesce(sum(usd) FILTER (WHERE out = 1) OVER w{name}, 0) AS usd_out_{name}",
-            f"coalesce(sum(usd) FILTER (WHERE out = 0) OVER w{name}, 0) AS usd_in_{name}",
-            f"count(DISTINCT CASE WHEN out = 1 THEN other END) OVER w{name} AS fanout_{name}",
-            f"count(DISTINCT CASE WHEN out = 0 THEN other END) OVER w{name} AS fanin_{name}",
+            f"count(*) FILTER (WHERE out = 1) OVER w{name} + {own_out} AS n_out_{name}",
+            f"count(*) FILTER (WHERE out = 0) OVER w{name} + {own_in} AS n_in_{name}",
+            f"coalesce(sum(usd) FILTER (WHERE out = 1) OVER w{name}, 0) + usd * {own_out} AS usd_out_{name}",
+            f"coalesce(sum(usd) FILTER (WHERE out = 0) OVER w{name}, 0) + usd * {own_in} AS usd_in_{name}",
+            f"count(DISTINCT CASE WHEN out = 1 THEN other END) OVER w{name}{first_out} AS fanout_{name}",
+            f"count(DISTINCT CASE WHEN out = 0 THEN other END) OVER w{name}{first_in} AS fanin_{name}",
         ]
+    prev = "CURRENT ROW EXCLUDE CURRENT ROW" if same_minute else "1 PRECEDING"
     db.execute(f"""
         CREATE OR REPLACE TABLE acct_feat AS
         SELECT edge_id, out,
                {', '.join(stats)},
                (ts - max(CASE WHEN out = 0 THEN ts END) OVER prev) / 3600.0 AS since_in_h
         FROM ev
-        WINDOW {windows},
-               prev AS (PARTITION BY acct ORDER BY ts RANGE BETWEEN {MOTIF_WINDOW} PRECEDING AND CURRENT ROW
-                        EXCLUDE CURRENT ROW)
+        WINDOW {', '.join(windows)},
+               prev AS (PARTITION BY acct ORDER BY ts RANGE BETWEEN {MOTIF_WINDOW} PRECEDING AND {prev})
     """)
     db.execute("DROP TABLE ev")
 
 
-def _pair_features(db: duckdb.DuckDBPyConnection) -> None:
+def _pair_features(db: duckdb.DuckDBPyConnection, same_minute: bool) -> None:
     """Pair history and reciprocal transfers."""
+    upper = "a.ts" if same_minute else "a.ts - 1"
+    pair_end = "CURRENT ROW) - 1" if same_minute else "1 PRECEDING)"
     db.execute(f"""
         CREATE OR REPLACE TABLE pair_feat AS
         SELECT a.edge_id,
@@ -98,22 +112,23 @@ def _pair_features(db: duckdb.DuckDBPyConnection) -> None:
                count(b.edge_id) AS recip_72h
         FROM (SELECT edge_id, u, v, ts,
                      count(*) OVER (PARTITION BY u, v ORDER BY ts
-                                    RANGE BETWEEN {MOTIF_WINDOW} PRECEDING AND CURRENT ROW) - 1 AS pair_72h
+                                    RANGE BETWEEN {MOTIF_WINDOW} PRECEDING AND {pair_end} AS pair_72h
               FROM tx) a
-        LEFT JOIN tx b ON b.u = a.v AND b.v = a.u AND b.ts BETWEEN a.ts - {MOTIF_WINDOW} AND a.ts
+        LEFT JOIN tx b ON b.u = a.v AND b.v = a.u AND b.ts BETWEEN a.ts - {MOTIF_WINDOW} AND {upper}
         GROUP BY a.edge_id, a.pair_72h
     """)
 
 
-def _motif_features(db: duckdb.DuckDBPyConnection) -> None:
+def _motif_features(db: duckdb.DuckDBPyConnection, same_minute: bool) -> None:
     """Three-account cycle closure and scatter-gather counts over non-hub accounts.
 
-    For a transfer u -> v at time t, with every other leg inside [t - 72 h, t]:
+    For a transfer u -> v at time t, with every other leg inside [t - 72 h, t), or [t - 72 h, t] with same_minute:
     cycle3: distinct w with v -> w and w -> u, so this transfer closes u -> v -> w -> u.
     sg_peers: distinct w' != u with s -> u, s -> w' and w' -> v for some source s, so v is gathering money that s
     scattered through u and w'.
     Transfers that touch a hub get NULL for both.
     """
+    upper = "a.ts" if same_minute else "a.ts - 1"
     db.execute("""
         CREATE OR REPLACE TABLE small AS
         SELECT edge_id, ts, u, v FROM tx
@@ -123,26 +138,26 @@ def _motif_features(db: duckdb.DuckDBPyConnection) -> None:
         CREATE OR REPLACE TABLE cyc AS
         SELECT a.edge_id, count(DISTINCT b.v) AS cycle3_72h
         FROM small a
-        JOIN small b ON b.u = a.v AND b.v <> a.u AND b.ts BETWEEN a.ts - {MOTIF_WINDOW} AND a.ts
-        JOIN small c ON c.u = b.v AND c.v = a.u AND c.ts BETWEEN a.ts - {MOTIF_WINDOW} AND a.ts
+        JOIN small b ON b.u = a.v AND b.v <> a.u AND b.ts BETWEEN a.ts - {MOTIF_WINDOW} AND {upper}
+        JOIN small c ON c.u = b.v AND c.v = a.u AND c.ts BETWEEN a.ts - {MOTIF_WINDOW} AND {upper}
         GROUP BY a.edge_id
     """)
     db.execute(f"""
         CREATE OR REPLACE TABLE sg AS
         SELECT a.edge_id, count(DISTINCT c.v) AS sg_peers_72h
         FROM small a
-        JOIN small b ON b.v = a.u AND b.ts BETWEEN a.ts - {MOTIF_WINDOW} AND a.ts
-        JOIN small c ON c.u = b.u AND c.v <> a.u AND c.v <> a.v AND c.ts BETWEEN a.ts - {MOTIF_WINDOW} AND a.ts
-        JOIN small d ON d.u = c.v AND d.v = a.v AND d.ts BETWEEN a.ts - {MOTIF_WINDOW} AND a.ts
+        JOIN small b ON b.v = a.u AND b.ts BETWEEN a.ts - {MOTIF_WINDOW} AND {upper}
+        JOIN small c ON c.u = b.u AND c.v <> a.u AND c.v <> a.v AND c.ts BETWEEN a.ts - {MOTIF_WINDOW} AND {upper}
+        JOIN small d ON d.u = c.v AND d.v = a.v AND d.ts BETWEEN a.ts - {MOTIF_WINDOW} AND {upper}
         GROUP BY a.edge_id
     """)
 
 
-def build_features(db: duckdb.DuckDBPyConnection) -> list[str]:
+def build_features(db: duckdb.DuckDBPyConnection, same_minute: bool = False) -> list[str]:
     """Create table `feat` (edge_id, label, split, in_tail, ts, features...) from table `tx`; return feature names."""
-    _account_features(db)
-    _pair_features(db)
-    _motif_features(db)
+    _account_features(db, same_minute)
+    _pair_features(db, same_minute)
+    _motif_features(db, same_minute)
     names: list[str] = []
     cols: list[str] = []
     for role, out in (("s", 1), ("r", 0)):

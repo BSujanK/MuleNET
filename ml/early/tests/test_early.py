@@ -11,21 +11,22 @@ import pytest
 
 from ml.early.features import build_features, load_transfers
 from ml.early.model import context_flags
-from ml.early.replay import replay, summarise
+from ml.early.replay import caught_at_start, replay, summarise
 from ml.early.rings import build_rings, match_patterns
 
 HOUR = 3600
 
 
 def _transfers(rows: list[tuple[int, str, str, str]]) -> pa.Table:
-    """rows: (hour, sender, receiver, split); amounts in US dollars, ids in time order."""
+    """rows: (hour, sender, receiver, split); amounts in US dollars follow from the row, ids in time order."""
+    amounts = [100.0 + h + 10 * ord(s[0]) + ord(r[0]) for h, s, r, _ in rows]
     data = {
         "edge_id": list(range(len(rows))),
         "ts": [h * HOUR for h, *_ in rows],
         "from_acct": [s for _, s, _, _ in rows], "from_bank": ["B"] * len(rows),
         "to_acct": [r for _, _, r, _ in rows], "to_bank": ["B"] * len(rows),
-        "amount_paid": [100.0 + i for i in range(len(rows))], "pay_cur": ["US Dollar"] * len(rows),
-        "amount_recv": [100.0 + i for i in range(len(rows))], "recv_cur": ["US Dollar"] * len(rows),
+        "amount_paid": amounts, "pay_cur": ["US Dollar"] * len(rows),
+        "amount_recv": amounts, "recv_cur": ["US Dollar"] * len(rows),
         "pay_format": ["ACH"] * len(rows), "is_laundering": [0] * len(rows),
         "split": [sp for *_, sp in rows], "in_tail": [False] * len(rows),
     }
@@ -53,6 +54,17 @@ def test_later_transfers_never_change_earlier_features(tmp_path, cut):
     full = _features(tmp_path, GRAPH)
     prefix = _features(tmp_path, GRAPH[:cut])
     pd.testing.assert_frame_equal(full.loc[prefix.index], prefix, check_dtype=False)
+
+
+SAME_MINUTE = [(0, "s", "a", "train"), (5, "a", "s", "test"), (5, "s", "m", "test"), (5, "m", "a", "test")]
+
+
+def test_transfers_in_the_same_minute_do_not_see_each_other(tmp_path):
+    full = _features(tmp_path, SAME_MINUTE)
+    for i in (1, 2, 3):
+        (tmp_path / str(i)).mkdir()
+        alone = _features(tmp_path / str(i), [SAME_MINUTE[0], SAME_MINUTE[i]])
+        pd.testing.assert_series_equal(full.loc[i], alone.loc[1], check_names=False, check_dtype=False)
 
 
 def test_motifs_count_cycles_and_scatter_gather(tmp_path):
@@ -101,11 +113,30 @@ def test_summary_counts_uncaught_patterns():
         [False, None, None, None, None, None]
     rows = pd.concat([caught, missed])
     rows = rows[(rows["cadence"] == "realtime") & (rows["criterion"] == "edge")]
-    summary = summarise(rows, alerts_per_day=3.0, causal=True)
+    summary = summarise(rows, alerts_per_day=3.0, causal=True, at_start={7})
     assert (summary["n_patterns"], summary["caught"], summary["catch_rate"]) == (2, 1, 0.5)
     assert summary["median_lead_hours"] == 0.0
     assert summary["caught_within_24h"] == 0.5
     assert summary["usd_before_share"] == pytest.approx(0.1)
+
+
+def test_delivery_never_falls_after_the_window_end():
+    alerts = pd.DataFrame({"edge_id": [4], "ts": [50 * HOUR], "u": ["p"], "v": ["q4"]})
+    rows = replay(_pattern(), alerts, "early_gbt", "all", end_ts=50 * HOUR + 600)
+    edge = rows[rows["criterion"] == "edge"].set_index("cadence")
+    assert edge.loc["hourly", "detect_ts"] == 50 * HOUR + 600
+    assert edge.loc["daily", "detect_ts"] == 50 * HOUR + 600
+
+
+def test_summary_separates_patterns_caught_on_their_first_transfer():
+    second = _pattern().assign(pattern_id=8, edge_id=[11, 12, 13, 14])
+    alerts = pd.DataFrame({"edge_id": [1, 13], "ts": [0, 30 * HOUR], "u": ["p", "p"], "v": ["q1", "q3"]})
+    rows = replay(pd.concat([_pattern(), second]), alerts, "early_gbt", "all", 100 * HOUR)
+    assert caught_at_start(rows, "edge") == {7}
+    hourly = rows[(rows["cadence"] == "hourly") & (rows["criterion"] == "edge")]
+    summary = summarise(hourly, 1.0, True, at_start=caught_at_start(rows, "edge"))
+    assert summary["caught_at_start"] == 1
+    assert summary["median_lead_hours_later"] == 31.0
 
 
 def test_rings_skip_hubs_and_match_patterns_by_overlap():
@@ -125,3 +156,9 @@ def test_context_rule_lowers_the_bar_only_near_recent_alerts():
     prob = np.array([0.9, 0.5, 0.5, 0.1, 0.5])
     flags = context_flags(edges, prob, threshold=0.8, low=0.4)
     assert flags.tolist() == [True, True, False, False, False]
+
+
+def test_context_rule_ignores_alerts_from_the_same_minute():
+    edges = pd.DataFrame({"edge_id": [1, 2], "ts": [HOUR, HOUR], "u": ["a", "a"], "v": ["b", "c"]})
+    flags = context_flags(edges, np.array([0.9, 0.5]), threshold=0.8, low=0.4)
+    assert flags.tolist() == [True, False]

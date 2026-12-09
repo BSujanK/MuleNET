@@ -8,6 +8,7 @@ const row = (scorer: EarlyScorer, cadence: (typeof cadenceKeys)[number], index: 
   scorer, causal: scorer !== "mega_pna_ens", cadence, criterion: "edge", subset: "all",
   n_patterns: 86, caught: 40 + index, catch_rate: (40 + index) / 86,
   catch_rate_ci: [0.4, 0.6], median_lead_hours: 10 - index, median_lead_ci: [5, 15],
+  caught_at_start: 30, median_lead_hours_later: 18 + index,
   median_transfer_share: 0.4, median_accounts_at_alert: 3.5, usd_before_share: 0.25,
   caught_within_24h: 0.5, alerts_per_day: 100 + index,
 });

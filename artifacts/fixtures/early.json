@@ -96,6 +96,8 @@
         0.0825,
         0.7783
       ],
+      "caught_at_start": 2,
+      "median_lead_hours_later": 0.4731,
       "median_transfer_share": 0.6667,
       "median_accounts_at_alert": 3.0,
       "usd_before_share": 0.5235,
@@ -120,6 +122,8 @@
         0.0825,
         0.7783
       ],
+      "caught_at_start": 2,
+      "median_lead_hours_later": 0.4731,
       "median_transfer_share": 0.6667,
       "median_accounts_at_alert": 3.0,
       "usd_before_share": 0.5235,
@@ -144,6 +148,8 @@
         0.0167,
         0.7783
       ],
+      "caught_at_start": 2,
+      "median_lead_hours_later": 0.4731,
       "median_transfer_share": 0.5,
       "median_accounts_at_alert": 3.0,
       "usd_before_share": 0.543,
@@ -168,6 +174,8 @@
         0.0167,
         0.7783
       ],
+      "caught_at_start": 2,
+      "median_lead_hours_later": 0.4731,
       "median_transfer_share": 0.5,
       "median_accounts_at_alert": 3.0,
       "usd_before_share": 0.543,
@@ -192,6 +200,8 @@
         0.5776,
         1.2892
       ],
+      "caught_at_start": 2,
+      "median_lead_hours_later": 1.0189,
       "median_transfer_share": 0.6667,
       "median_accounts_at_alert": 3.0,
       "usd_before_share": 0.6554,
@@ -216,6 +226,8 @@
         0.5776,
         1.2892
       ],
+      "caught_at_start": 2,
+      "median_lead_hours_later": 1.0189,
       "median_transfer_share": 0.6667,
       "median_accounts_at_alert": 3.0,
       "usd_before_share": 0.6554,
@@ -240,6 +252,8 @@
         0.1614,
         1.4169
       ],
+      "caught_at_start": 2,
+      "median_lead_hours_later": 0.8886,
       "median_transfer_share": 0.6667,
       "median_accounts_at_alert": 3.0,
       "usd_before_share": 0.6442,
@@ -264,6 +278,8 @@
         0.1614,
         1.4169
       ],
+      "caught_at_start": 2,
+      "median_lead_hours_later": 0.8886,
       "median_transfer_share": 0.6667,
       "median_accounts_at_alert": 3.0,
       "usd_before_share": 0.6442,
@@ -288,6 +304,8 @@
         14.8339,
         18.9971
       ],
+      "caught_at_start": 2,
+      "median_lead_hours_later": 16.1614,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -312,6 +330,8 @@
         14.8339,
         18.9971
       ],
+      "caught_at_start": 2,
+      "median_lead_hours_later": 16.1614,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -336,6 +356,8 @@
         15.0828,
         19.1056
       ],
+      "caught_at_start": 2,
+      "median_lead_hours_later": 16.1614,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -360,6 +382,8 @@
         15.0828,
         19.1056
       ],
+      "caught_at_start": 2,
+      "median_lead_hours_later": 16.1614,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -384,6 +408,8 @@
         14.689,
         42.7419
       ],
+      "caught_at_start": 2,
+      "median_lead_hours_later": 16.7917,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -408,6 +434,8 @@
         8.6479,
         36.7008
       ],
+      "caught_at_start": 2,
+      "median_lead_hours_later": 10.7506,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -432,6 +460,8 @@
         14.9361,
         41.4006
       ],
+      "caught_at_start": 2,
+      "median_lead_hours_later": 16.7917,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -456,6 +486,8 @@
         8.895,
         35.3594
       ],
+      "caught_at_start": 2,
+      "median_lead_hours_later": 10.7506,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -480,6 +512,8 @@
         0.0,
         0.6351
       ],
+      "caught_at_start": 4,
+      "median_lead_hours_later": 0.5532,
       "median_transfer_share": 0.5833,
       "median_accounts_at_alert": 3.0,
       "usd_before_share": 0.4477,
@@ -504,6 +538,8 @@
         0.0,
         0.6351
       ],
+      "caught_at_start": 4,
+      "median_lead_hours_later": 0.5532,
       "median_transfer_share": 0.5833,
       "median_accounts_at_alert": 3.0,
       "usd_before_share": 0.4477,
@@ -528,6 +564,8 @@
         0.0,
         0.7783
       ],
+      "caught_at_start": 4,
+      "median_lead_hours_later": 0.6333,
       "median_transfer_share": 0.5,
       "median_accounts_at_alert": 3.0,
       "usd_before_share": 0.4986,
@@ -552,6 +590,8 @@
         0.0,
         0.7783
       ],
+      "caught_at_start": 4,
+      "median_lead_hours_later": 0.6333,
       "median_transfer_share": 0.5,
       "median_accounts_at_alert": 3.0,
       "usd_before_share": 0.4986,
@@ -576,6 +616,8 @@
         0.51,
         1.1614
       ],
+      "caught_at_start": 4,
+      "median_lead_hours_later": 1.0901,
       "median_transfer_share": 0.6667,
       "median_accounts_at_alert": 3.0,
       "usd_before_share": 0.6098,
@@ -600,6 +642,8 @@
         0.51,
         1.1614
       ],
+      "caught_at_start": 4,
+      "median_lead_hours_later": 1.0901,
       "median_transfer_share": 0.6667,
       "median_accounts_at_alert": 3.0,
       "usd_before_share": 0.6098,
@@ -624,6 +668,8 @@
         0.1614,
         1.4169
       ],
+      "caught_at_start": 4,
+      "median_lead_hours_later": 1.0189,
       "median_transfer_share": 0.6667,
       "median_accounts_at_alert": 3.0,
       "usd_before_share": 0.6442,
@@ -648,6 +694,8 @@
         0.1614,
         1.4169
       ],
+      "caught_at_start": 4,
+      "median_lead_hours_later": 1.0189,
       "median_transfer_share": 0.6667,
       "median_accounts_at_alert": 3.0,
       "usd_before_share": 0.6442,
@@ -672,6 +720,8 @@
         15.0828,
         18.8886
       ],
+      "caught_at_start": 4,
+      "median_lead_hours_later": 16.5499,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -696,6 +746,8 @@
         15.0828,
         18.8886
       ],
+      "caught_at_start": 4,
+      "median_lead_hours_later": 16.5499,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -720,6 +772,8 @@
         15.0828,
         19.1056
       ],
+      "caught_at_start": 4,
+      "median_lead_hours_later": 16.9383,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -744,6 +798,8 @@
         15.0828,
         19.1056
       ],
+      "caught_at_start": 4,
+      "median_lead_hours_later": 16.9383,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -768,6 +824,8 @@
         14.9361,
         39.8722
       ],
+      "caught_at_start": 4,
+      "median_lead_hours_later": 28.3319,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -792,6 +850,8 @@
         8.895,
         33.8311
       ],
+      "caught_at_start": 4,
+      "median_lead_hours_later": 22.2908,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -816,6 +876,8 @@
         14.9361,
         41.4006
       ],
+      "caught_at_start": 4,
+      "median_lead_hours_later": 39.8722,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -840,6 +902,8 @@
         8.895,
         35.3594
       ],
+      "caught_at_start": 4,
+      "median_lead_hours_later": 33.8311,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -864,6 +928,8 @@
         0.0,
         0.0
       ],
+      "caught_at_start": 9,
+      "median_lead_hours_later": 0.3783,
       "median_transfer_share": 0.3333,
       "median_accounts_at_alert": 2.0,
       "usd_before_share": 0.3258,
@@ -888,6 +954,8 @@
         0.0,
         0.0
       ],
+      "caught_at_start": 9,
+      "median_lead_hours_later": 0.3783,
       "median_transfer_share": 0.3333,
       "median_accounts_at_alert": 2.0,
       "usd_before_share": 0.3258,
@@ -912,6 +980,8 @@
         0.0,
         0.0
       ],
+      "caught_at_start": 9,
+      "median_lead_hours_later": 11.41,
       "median_transfer_share": 0.3333,
       "median_accounts_at_alert": 2.0,
       "usd_before_share": 0.3945,
@@ -936,6 +1006,8 @@
         0.0,
         0.0
       ],
+      "caught_at_start": 9,
+      "median_lead_hours_later": 11.41,
       "median_transfer_share": 0.3333,
       "median_accounts_at_alert": 2.0,
       "usd_before_share": 0.3945,
@@ -960,6 +1032,8 @@
         0.1056,
         0.767
       ],
+      "caught_at_start": 9,
+      "median_lead_hours_later": 0.6453,
       "median_transfer_share": 0.5,
       "median_accounts_at_alert": 2.5,
       "usd_before_share": 0.4988,
@@ -984,6 +1058,8 @@
         0.1056,
         0.767
       ],
+      "caught_at_start": 9,
+      "median_lead_hours_later": 0.6453,
       "median_transfer_share": 0.5,
       "median_accounts_at_alert": 2.5,
       "usd_before_share": 0.4988,
@@ -1008,6 +1084,8 @@
         0.1056,
         0.8886
       ],
+      "caught_at_start": 9,
+      "median_lead_hours_later": 11.5962,
       "median_transfer_share": 0.6667,
       "median_accounts_at_alert": 3.0,
       "usd_before_share": 0.5499,
@@ -1032,6 +1110,8 @@
         0.1056,
         0.8886
       ],
+      "caught_at_start": 9,
+      "median_lead_hours_later": 11.5962,
       "median_transfer_share": 0.6667,
       "median_accounts_at_alert": 3.0,
       "usd_before_share": 0.5499,
@@ -1056,6 +1136,8 @@
         15.0828,
         18.8886
       ],
+      "caught_at_start": 9,
+      "median_lead_hours_later": 16.6453,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -1080,6 +1162,8 @@
         15.0828,
         18.8886
       ],
+      "caught_at_start": 9,
+      "median_lead_hours_later": 16.6453,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -1104,6 +1188,8 @@
         15.0828,
         19.1056
       ],
+      "caught_at_start": 9,
+      "median_lead_hours_later": 29.0963,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -1128,6 +1214,8 @@
         15.0828,
         19.1056
       ],
+      "caught_at_start": 9,
+      "median_lead_hours_later": 29.0963,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -1152,6 +1240,8 @@
         14.9361,
         39.8722
       ],
+      "caught_at_start": 9,
+      "median_lead_hours_later": 16.4986,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -1176,6 +1266,8 @@
         8.895,
         33.8311
       ],
+      "caught_at_start": 9,
+      "median_lead_hours_later": 10.4575,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -1200,6 +1292,8 @@
         14.9361,
         41.4006
       ],
+      "caught_at_start": 9,
+      "median_lead_hours_later": 28.9496,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,
@@ -1224,6 +1318,8 @@
         8.895,
         35.3594
       ],
+      "caught_at_start": 9,
+      "median_lead_hours_later": 22.9085,
       "median_transfer_share": 1.0,
       "median_accounts_at_alert": 4.0,
       "usd_before_share": 1.0,

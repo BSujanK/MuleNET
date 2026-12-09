@@ -237,9 +237,10 @@ def _interval(values: np.ndarray) -> list[float]:
 
 
 def _summary_row(scorer: str, cadence: str, criterion: str, subset: str, rows: list[dict],
-                 alerts_per_day: float) -> dict:
+                 alerts_per_day: float, at_start: set[int]) -> dict:
     n = len(rows)
     caught = [r for r in rows if r["caught"]]
+    later = [r["lead_hours"] for r in caught if r["pattern_id"] not in at_start]
     resample = np.random.default_rng(0).integers(0, n, size=(BOOTSTRAPS, n))
     flags = np.array([r["caught"] for r in rows])
     leads = np.array([r["lead_hours"] if r["caught"] else np.nan for r in rows])
@@ -253,6 +254,8 @@ def _summary_row(scorer: str, cadence: str, criterion: str, subset: str, rows: l
         "catch_rate": round(len(caught) / n, 4), "catch_rate_ci": _interval(flags[resample].mean(axis=1)),
         "median_lead_hours": round(median(r["lead_hours"] for r in caught), 4) if caught else None,
         "median_lead_ci": _interval(np.array(medians)) if medians else None,
+        "caught_at_start": sum(r["pattern_id"] in at_start for r in caught),
+        "median_lead_hours_later": round(median(later), 4) if later else None,
         "median_transfer_share": round(median(r["transfers_at_alert"] / r["n_transfers"] for r in caught), 4)
         if caught else None,
         "median_accounts_at_alert": float(median(r["accounts_at_alert"] for r in caught)) if caught else None,
@@ -343,9 +346,12 @@ def build(directory: Path) -> None:
                 for subset in limits:
                     rows = [r for r in earliness_rows if (r["scorer"], r["cadence"], r["criterion"],
                                                           r["subset"]) == (scorer, cadence, criterion, subset)]
+                    at_start = {r["pattern_id"] for r in earliness_rows
+                                if (r["scorer"], r["cadence"], r["criterion"], r["subset"])
+                                == (scorer, "realtime", criterion, subset) and r["caught"] and r["lead_hours"] == 0}
                     n_alerts = sum(r["ts"] < limits[subset] for r in alerts[scorer])
                     days = (limits[subset] - window[0]) / DAY
-                    summary.append(_summary_row(scorer, cadence, criterion, subset, rows, n_alerts / days))
+                    summary.append(_summary_row(scorer, cadence, criterion, subset, rows, n_alerts / days, at_start))
 
     truth = np.array([bool(r["is_laundering"]) for r in test])
     before_tail = np.array([r["ts"] < cutoff for r in test])

@@ -20,9 +20,9 @@ def delivered(first_alert: float, cadence: str, end_ts: int) -> float:
     if cadence == "realtime":
         return first_alert
     if cadence == "hourly":
-        return (first_alert // 3600 + 1) * 3600
+        return min((first_alert // 3600 + 1) * 3600, float(end_ts))
     if cadence == "daily":
-        return (first_alert // 86400 + 1) * 86400
+        return min((first_alert // 86400 + 1) * 86400, float(end_ts))
     return float(end_ts)
 
 
@@ -69,6 +69,12 @@ def replay(patterns: pd.DataFrame, alerts: pd.DataFrame, scorer: str, subset: st
     return pd.DataFrame(rows, columns=COLUMNS)
 
 
+def caught_at_start(rows: pd.DataFrame, criterion: str) -> set[int]:
+    """Patterns whose first alert came in the minute of their own first transfer."""
+    first = rows[(rows["cadence"] == "realtime") & (rows["criterion"] == criterion) & rows["caught"]]
+    return set(first.loc[first["lead_hours"] == 0, "pattern_id"].astype(int))
+
+
 def _interval(values: np.ndarray) -> list[float] | None:
     values = values[~np.isnan(values)]
     if not values.size:
@@ -76,7 +82,7 @@ def _interval(values: np.ndarray) -> list[float] | None:
     return [float(np.percentile(values, 2.5)), float(np.percentile(values, 97.5))]
 
 
-def summarise(rows: pd.DataFrame, alerts_per_day: float, causal: bool) -> dict:
+def summarise(rows: pd.DataFrame, alerts_per_day: float, causal: bool, at_start: set[int]) -> dict:
     """Summary of one scorer, cadence, criterion and subset (design §3)."""
     n = len(rows)
     caught = rows[rows["caught"]]
@@ -90,6 +96,7 @@ def summarise(rows: pd.DataFrame, alerts_per_day: float, causal: bool) -> dict:
         sample = lead[pick][is_caught[pick]]
         medians[i] = np.median(sample) if sample.size else np.nan
     share = caught["transfers_at_alert"] / caught["n_transfers"]
+    later = caught[~caught["pattern_id"].isin(at_start)]
     first = rows.iloc[0]
     return {
         "scorer": first["scorer"], "causal": causal, "cadence": first["cadence"],
@@ -98,6 +105,8 @@ def summarise(rows: pd.DataFrame, alerts_per_day: float, causal: bool) -> dict:
         "catch_rate_ci": _interval(rates),
         "median_lead_hours": float(caught["lead_hours"].median()) if len(caught) else None,
         "median_lead_ci": _interval(medians) if len(caught) else None,
+        "caught_at_start": int(caught["pattern_id"].isin(at_start).sum()),
+        "median_lead_hours_later": float(later["lead_hours"].median()) if len(later) else None,
         "median_transfer_share": float(share.median()) if len(caught) else None,
         "median_accounts_at_alert": float(caught["accounts_at_alert"].median()) if len(caught) else None,
         "usd_before_share": float(caught["usd_at_alert"].sum() / caught["usd_total"].sum())

@@ -97,6 +97,8 @@ function Kpis({ row }: { row: EarlySummaryRow }) {
         </div>
       </div>
       <dl className="inline-facts overview-facts">
+        <div><dt>Caught on the pattern&apos;s first transfer</dt><dd className="mono">{count(row.caught_at_start)} of {count(row.caught)}</dd></div>
+        <div><dt>Median hours to the alert for the rest</dt><dd className="mono">{hoursOrDash(row.median_lead_hours_later)}</dd></div>
         <div><dt>Median share of transfers already made at the alert</dt><dd className="mono">{percentOrDash(row.median_transfer_share)}</dd></div>
         <div><dt>Median accounts involved at the alert</dt><dd className="mono">{row.median_accounts_at_alert === null ? "–" : wholeOrDecimal(row.median_accounts_at_alert)}</dd></div>
         <div><dt>USD moved before the alert, as a share</dt><dd className="mono">{percentOrDash(row.usd_before_share)}</dd></div>

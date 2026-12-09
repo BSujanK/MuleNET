@@ -1,4 +1,10 @@
-"""Build the early-warning artifacts: python -m ml.early.build <artifacts dir> [--work <dir>]."""
+"""Build the early-warning artifacts.
+
+python -m ml.early.build <artifacts dir> [--work <dir>] [--out <dir>] [--same-minute] [--drop <feature,...>]
+
+Inputs are read from the artifacts dir. --out writes the results elsewhere, for ablations: --same-minute lets a
+transfer see other transfers of its own minute, and --drop leaves features out of the model.
+"""
 
 from __future__ import annotations
 
@@ -17,7 +23,7 @@ import pyarrow.parquet as pq
 from .contract import EARLY_SCHEMAS, validate_early
 from .features import MOTIF_WINDOW, build_features, feature_label, load_transfers
 from .model import best_f1_threshold, context_flags, f1_at, load_frame, pr_auc, top_reasons, train, tune_low
-from .replay import CADENCES, CRITERIA, replay, summarise
+from .replay import CADENCES, CRITERIA, caught_at_start, replay, summarise
 from .rings import build_rings, match_patterns, watchlist
 
 log = logging.getLogger("ml.early")
@@ -34,7 +40,10 @@ def _edges(db: duckdb.DuckDBPyConnection) -> pd.DataFrame:
     return db.execute("SELECT edge_id, ts, u, v, usd, split, in_tail FROM tx ORDER BY edge_id").df()
 
 
-def build(artifacts: Path, work: Path) -> dict:
+def build(artifacts: Path, work: Path, out: Path | None = None, same_minute: bool = False,
+          drop: tuple[str, ...] = ()) -> dict:
+    out = out or artifacts
+    out.mkdir(parents=True, exist_ok=True)
     work.mkdir(parents=True, exist_ok=True)
     started = time.time()
     db_path = work / "early.duckdb"
@@ -42,7 +51,7 @@ def build(artifacts: Path, work: Path) -> dict:
     db = duckdb.connect(str(db_path))
     db.execute("SET memory_limit = '4GB'; SET preserve_insertion_order = false")
     load_transfers(db, str(artifacts / "transactions.parquet"))
-    names = build_features(db)
+    names = [name for name in build_features(db, same_minute) if name not in drop]
     log.info("features: %d in %.0f s", len(names), time.time() - started)
 
     frame = load_frame(db, names)
@@ -79,8 +88,8 @@ def build(artifacts: Path, work: Path) -> dict:
                 for g, n in sorted(zip(gain, names), key=lambda item: -item[0])]
 
     reasons = top_reasons(booster, frame.set_index("edge_id").loc[test.loc[ctx, "edge_id"]].reset_index(), names)
-    _write(artifacts, "early_scores", test.assign(prob=test["prob"].astype(np.float32)))
-    _write(artifacts, "early_reasons", reasons)
+    _write(out, "early_scores", test.assign(prob=test["prob"].astype(np.float32)))
+    _write(out, "early_reasons", reasons)
 
     metrics = json.loads((artifacts / "metrics.json").read_text(encoding="utf-8"))
     cutoff = int(metrics["tail_cutoff_ts"])
@@ -110,9 +119,9 @@ def build(artifacts: Path, work: Path) -> dict:
             for cadence in CADENCES:
                 for criterion in CRITERIA:
                     part = result[(result["cadence"] == cadence) & (result["criterion"] == criterion)]
-                    summary.append(summarise(part, len(a) / days, causal))
+                    summary.append(summarise(part, len(a) / days, causal, caught_at_start(result, criterion)))
     earliness = pd.concat(rows, ignore_index=True)
-    _write(artifacts, "earliness", earliness)
+    _write(out, "earliness", earliness)
     log.info("replay: %d patterns in the test window", subsets["all"][0]["pattern_id"].nunique())
 
     hubs = set(db.execute("SELECT acct FROM hubs").fetchnumpy()["acct"].tolist())
@@ -122,9 +131,9 @@ def build(artifacts: Path, work: Path) -> dict:
     pattern_accounts = set(patterns["u"]) | set(patterns["v"])
     watch, precision, base = watchlist(rings, ring_edges, ctx_alerts, edges[edges["ts"] <= end], hubs,
                                        pattern_accounts)
-    _write(artifacts, "early_rings", rings)
-    _write(artifacts, "early_ring_edges", ring_edges)
-    _write(artifacts, "early_watchlist", watch)
+    _write(out, "early_rings", rings)
+    _write(out, "early_ring_edges", ring_edges)
+    _write(out, "early_watchlist", watch)
 
     report = {
         "schema_version": 1, "model": model, "features": features, "summary": summary,
@@ -132,9 +141,9 @@ def build(artifacts: Path, work: Path) -> dict:
                   "watchlist_precision": precision, "watchlist_base_rate": base},
         "window": {"start_ts": start, "end_ts": end}, "tail_cutoff_ts": cutoff,
     }
-    (artifacts / "early.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    (out / "early.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     db.close()
-    errors = validate_early(artifacts)
+    errors = validate_early(out)
     if errors:
         raise ValueError("early artifacts failed validation: " + "; ".join(errors))
     log.info("done in %.0f s", time.time() - started)
@@ -145,9 +154,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("artifacts", type=Path)
     parser.add_argument("--work", type=Path, default=Path(".mulenet/early"))
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--same-minute", action="store_true")
+    parser.add_argument("--drop", default="", help="comma-separated feature names")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    build(args.artifacts, args.work)
+    build(args.artifacts, args.work, args.out, args.same_minute, tuple(filter(None, args.drop.split(","))))
 
 
 if __name__ == "__main__":

@@ -123,6 +123,8 @@ _SUMMARY_KEYS = {
     "catch_rate_ci": _INTERVAL,
     "median_lead_hours": _NUM_OR_NULL,
     "median_lead_ci": _INTERVAL,
+    "caught_at_start": _INT,
+    "median_lead_hours_later": _NUM_OR_NULL,
     "median_transfer_share": _NUM_OR_NULL,
     "median_accounts_at_alert": _NUM_OR_NULL,
     "usd_before_share": _NUM_OR_NULL,

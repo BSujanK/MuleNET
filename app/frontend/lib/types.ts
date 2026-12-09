@@ -192,6 +192,8 @@ export interface EarlySummaryRow {
   catch_rate_ci: [number, number] | null;
   median_lead_hours: number | null;
   median_lead_ci: [number, number] | null;
+  caught_at_start: number;
+  median_lead_hours_later: number | null;
   median_transfer_share: number | null;
   median_accounts_at_alert: number | null;
   usd_before_share: number | null;

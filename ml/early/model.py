@@ -31,7 +31,7 @@ EARLY_STOP = 100
 
 def load_frame(db: duckdb.DuckDBPyConnection, names: list[str]) -> pd.DataFrame:
     frame = db.execute(f"SELECT edge_id, label, split, in_tail, ts, {', '.join(names)} FROM feat ORDER BY edge_id").df()
-    for name in CATEGORICAL:
+    for name in (n for n in CATEGORICAL if n in names):
         frame[name] = frame[name].astype("category")
     return frame
 
@@ -67,7 +67,8 @@ def train(frame: pd.DataFrame, names: list[str]) -> lgb.Booster:
     """Fit on train days after the first 72 hours, whose windows lack full history; early-stop on validation."""
     warm = frame["ts"] >= frame["ts"].min() + MOTIF_WINDOW
     tr, va = (frame["split"] == "train") & warm, frame["split"] == "val"
-    dtrain = lgb.Dataset(frame.loc[tr, names], frame.loc[tr, "label"], categorical_feature=list(CATEGORICAL))
+    categorical = [name for name in CATEGORICAL if name in names]
+    dtrain = lgb.Dataset(frame.loc[tr, names], frame.loc[tr, "label"], categorical_feature=categorical)
     dval = lgb.Dataset(frame.loc[va, names], frame.loc[va, "label"], reference=dtrain)
     return lgb.train(PARAMS, dtrain, MAX_ROUNDS, valid_sets=[dval],
                      callbacks=[lgb.early_stopping(EARLY_STOP, verbose=False)])
@@ -91,9 +92,9 @@ def context_flags(edges: pd.DataFrame, prob: np.ndarray, threshold: float, low: 
     db.register("alerts", alerts)
     db.register("cand", edges.loc[candidate, ["edge_id", "ts", "u", "v"]])
     hit = db.execute(f"""
-        SELECT c.edge_id FROM cand c JOIN alerts a ON a.acct = c.u AND a.ts BETWEEN c.ts - {CONTEXT_WINDOW} AND c.ts
+        SELECT c.edge_id FROM cand c JOIN alerts a ON a.acct = c.u AND a.ts BETWEEN c.ts - {CONTEXT_WINDOW} AND c.ts - 1
         UNION
-        SELECT c.edge_id FROM cand c JOIN alerts a ON a.acct = c.v AND a.ts BETWEEN c.ts - {CONTEXT_WINDOW} AND c.ts
+        SELECT c.edge_id FROM cand c JOIN alerts a ON a.acct = c.v AND a.ts BETWEEN c.ts - {CONTEXT_WINDOW} AND c.ts - 1
     """).fetchnumpy()["edge_id"]
     db.close()
     flags |= edges["edge_id"].isin(hit).to_numpy()
