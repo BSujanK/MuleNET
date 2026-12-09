@@ -191,21 +191,6 @@ strong { font-weight: 600; }
   font-weight: 500;
 }
 .rail nav a:not([aria-current]):hover { background: var(--glass-hover); color: var(--ink); }
-.rail-footer {
-  display: grid;
-  justify-items: start;
-  gap: 3px;
-  margin-top: auto;
-  padding: 11px 12px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--glass);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.rail-footer > span:first-child { color: var(--label); }
-.rail-footer strong { font-size: 13px; }
-.rail-footer .badge { margin-top: 3px; }
 
 .workspace { min-width: 0; padding: 9px 0 12px; }
 .page-header {
@@ -444,8 +429,6 @@ button.text-button:hover:not(:disabled) { background: transparent; text-decorati
   .brand { margin: 0 0 8px; }
   .rail nav { display: flex; flex-wrap: wrap; }
   .rail nav a { padding: 6px 10px; }
-  .rail-footer { grid-auto-flow: column; justify-content: start; align-items: center; gap: 6px 10px; margin-top: 9px; padding: 5px 9px; }
-  .rail-footer .badge { margin-top: 0; }
   .workspace { padding-top: 3px; }
   .metric-strip, .detection-strip, .prose-grid { grid-template-columns: minmax(0, 1fr); }
   .metric-value { font-size: 48px; }
