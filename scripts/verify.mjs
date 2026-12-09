@@ -24,7 +24,7 @@ function run(label, cmd, args, cwd = root) {
 }
 
 const py = findPython();
-const testDirs = ["ml/post/tests", "app/backend/tests"].filter((d) => existsSync(join(root, d)));
+const testDirs = ["ml/post/tests", "ml/early/tests", "app/backend/tests"].filter((d) => existsSync(join(root, d)));
 run("python tests", py, ["-m", "pytest", "-q", ...testDirs]);
 
 const fe = join(root, "app/frontend");
