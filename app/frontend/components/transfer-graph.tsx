@@ -13,7 +13,7 @@ export type GraphNode = Omit<RingNode, "risk" | "label_touch"> & {
   risk: number | null;
   label_touch: number | null;
 };
-export type GraphEdge = RingEdge & { currency?: string };
+export type GraphEdge = Omit<RingEdge, "is_laundering"> & { is_laundering: number | null; currency?: string };
 
 const directedLayout: DagreLayoutOptions = {
   name: "dagre", rankDir: "LR", rankSep: 135, nodeSep: 48,
@@ -127,7 +127,7 @@ export function TransferGraph({
               `${edge.source} → ${edge.target}`, `${timestamp(edge.ts)} UTC`,
               `Paid ${decimal(edge.amount)}${edge.currency ? ` ${edge.currency}` : ""}`,
               edge.prob === null ? "Score unavailable" : `Probability ${percent(edge.prob)}`,
-              edge.is_laundering ? "Known laundering" : "Legitimate",
+              ...(edge.is_laundering === null ? [] : [edge.is_laundering ? "Known laundering" : "Legitimate"]),
             ],
           });
         }
@@ -184,7 +184,7 @@ export function TransferGraph({
             <div className="graph-legend">
               <span><i className="legend-node" aria-hidden="true" /> Larger node means higher risk</span>
               <span><i className="legend-score" aria-hidden="true" /> Amber to coral as probability rises</span>
-              <span><i className="legend-dashed" aria-hidden="true" /> Known laundering</span>
+              {edges.some((edge) => edge.is_laundering !== null) && <span><i className="legend-dashed" aria-hidden="true" /> Known laundering</span>}
             </div>
             <div className="button-group" role="group" aria-label="Graph zoom">
               <button type="button" onClick={() => zoom(1 / 1.3)}>Zoom out</button>

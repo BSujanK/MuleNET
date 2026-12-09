@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
+import { EarlyUnavailable } from "../../components/early-common";
 import { ServerError } from "../../components/server-error";
 import { PageHeader, Status, Table } from "../../components/ui";
 import { count, decimal, meanAndStd, metricModelName, modelName, percent, publishedLink } from "../../lib/format";
-import { getMetrics } from "../../lib/metrics";
+import { isEarlyUnavailable } from "../../lib/early";
+import { getEarlySummary, getMetrics } from "../../lib/metrics";
 import type { RingRecall } from "../../lib/types";
 
 export const metadata: Metadata = { title: "Model card" };
@@ -10,7 +12,7 @@ export const metadata: Metadata = { title: "Model card" };
 const ringRecall = (ring: RingRecall) => `${count(ring.n_caught)} of ${count(ring.n_evaluable)} (${percent(ring.value)})`;
 
 export default async function ModelCard() {
-  const result = await getMetrics();
+  const [result, early] = await Promise.all([getMetrics(), getEarlySummary()]);
   const models = result.ok ? Object.entries(result.data.models) : [];
   const published = result.ok ? Object.entries(result.data.published) : [];
   return (
@@ -88,6 +90,45 @@ export default async function ModelCard() {
               ))}</tbody>
             </Table>
             <p>Account precision at 1%: <span className="mono">{percent(result.data.rings.account_precision_at_1pct)}</span></p>
+          </>
+        )}
+      </section>
+      <section className="glow-panel light-emerald panel" aria-labelledby="early-model">
+        <h2 id="early-model">Early-warning model</h2>
+        {!early.ok ? isEarlyUnavailable(early) ? <EarlyUnavailable /> : <ServerError message={early.message} /> : (
+          <>
+            <div className="prose">
+              <p>This model only uses transfers that happened before each scored transfer, so its alerts could have been raised at the time. The GNN scores above use the whole test window, including transfers made after the one being scored.</p>
+            </div>
+            <Table label="Early-warning model results on the test days">
+              <thead>
+                <tr>
+                  <th scope="col" className="numeric">Test F1 (%)</th><th scope="col" className="numeric">F1 without tail (%)</th>
+                  <th scope="col" className="numeric">F1 with context rule (%)</th><th scope="col" className="numeric">Precision</th>
+                  <th scope="col" className="numeric">Recall</th><th scope="col" className="numeric">PR-AUC</th>
+                  <th scope="col" className="numeric">Threshold</th><th scope="col" className="numeric">Lower threshold</th>
+                </tr>
+              </thead>
+              <tbody><tr>
+                <td className="numeric">{decimal(early.data.model.test_f1)}</td>
+                <td className="numeric">{decimal(early.data.model.test_f1_no_tail)}</td>
+                <td className="numeric">{decimal(early.data.model.test_f1_ctx)}</td>
+                <td className="numeric">{decimal(early.data.model.precision)}</td>
+                <td className="numeric">{decimal(early.data.model.recall)}</td>
+                <td className="numeric">{decimal(early.data.model.pr_auc)}</td>
+                <td className="numeric">{decimal(early.data.model.threshold)}</td>
+                <td className="numeric">{decimal(early.data.model.threshold_low)}</td>
+              </tr></tbody>
+            </Table>
+            <h3>Top features by gain share</h3>
+            <Table label="Early-warning features by gain share">
+              <thead><tr><th scope="col">Feature</th><th scope="col" className="numeric">Gain share</th></tr></thead>
+              <tbody>{[...early.data.features].sort((a, b) => b.gain_share - a.gain_share).slice(0, 10).map((feature) => (
+                <tr key={feature.feature}>
+                  <th scope="row">{feature.label}</th><td className="numeric">{percent(feature.gain_share)}</td>
+                </tr>
+              ))}</tbody>
+            </Table>
           </>
         )}
       </section>

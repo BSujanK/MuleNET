@@ -171,3 +171,170 @@ export interface Page<T> {
   items: T[];
   next_cursor: string | null;
 }
+
+export type EarlyScorer = "early_gbt" | "early_ctx" | "mega_pna_ens";
+export type EarlyCadence = "realtime" | "hourly" | "daily" | "end_of_window";
+export type EarlyCriterion = "edge" | "account";
+export type EarlySubset = "all" | "no_tail";
+export type CaseStatus = "new" | "investigating" | "escalated" | "closed_confirmed" | "closed_false_positive";
+export type CaseLabel = "confirmed" | "false_positive";
+export type CaseAction = "status" | "assign" | "note" | "feedback";
+
+export interface EarlySummaryRow {
+  scorer: EarlyScorer;
+  causal: boolean;
+  cadence: EarlyCadence;
+  criterion: EarlyCriterion;
+  subset: EarlySubset;
+  n_patterns: number;
+  caught: number;
+  catch_rate: number;
+  catch_rate_ci: [number, number] | null;
+  median_lead_hours: number | null;
+  median_lead_ci: [number, number] | null;
+  median_transfer_share: number | null;
+  median_accounts_at_alert: number | null;
+  usd_before_share: number | null;
+  caught_within_24h: number | null;
+  alerts_per_day: number;
+}
+
+export interface EarlyModel {
+  name: string;
+  threshold: number;
+  threshold_low: number;
+  val_f1: number;
+  test_f1: number;
+  test_f1_no_tail: number;
+  test_f1_ctx: number;
+  precision: number;
+  recall: number;
+  pr_auc: number;
+  n_features: number;
+  train_rows: number;
+  best_iteration: number;
+}
+
+export interface EarlyFeature {
+  feature: string;
+  label: string;
+  gain_share: number;
+}
+
+export interface EarlySummary {
+  schema_version: number;
+  model: EarlyModel;
+  features: EarlyFeature[];
+  summary: EarlySummaryRow[];
+  rings: { n_rings: number; matched: number; watchlist_precision: number; watchlist_base_rate: number };
+  window: { start_ts: number; end_ts: number };
+  tail_cutoff_ts: number;
+}
+
+export interface PatternOutcome {
+  scorer: EarlyScorer;
+  cadence: EarlyCadence;
+  criterion: EarlyCriterion;
+  subset: EarlySubset;
+  pattern_id: number;
+  type: string;
+  start_ts: number;
+  end_ts: number;
+  n_transfers: number;
+  n_accounts: number;
+  usd_total: number;
+  caught: boolean;
+  detect_ts: number | null;
+  lead_hours: number | null;
+  transfers_at_alert: number | null;
+  accounts_at_alert: number | null;
+  usd_at_alert: number | null;
+}
+
+export interface TimelineRing {
+  ring_id: number;
+  n_accounts: number;
+  n_edges: number;
+  first_alert_ts: number;
+  last_ts: number;
+  usd: number;
+  max_prob: number;
+  matched_type: string | null;
+}
+
+export interface EarlyTimeline {
+  at: number;
+  alerts: number;
+  rings: TimelineRing[];
+  hourly: { ts: number; alerts: number }[];
+}
+
+export interface EarlyRing {
+  ring_id: number;
+  n_accounts: number;
+  n_edges: number;
+  first_alert_ts: number;
+  last_ts: number;
+  usd_total: number;
+  max_prob: number;
+  matched_pattern_id: number | null;
+  matched_type: string | null;
+  overlap: number | null;
+  status: CaseStatus;
+}
+
+export interface CaseEvent {
+  id: number;
+  at: string;
+  analyst: string;
+  action: CaseAction;
+  status: CaseStatus | null;
+  label: CaseLabel | null;
+  note: string | null;
+}
+
+export interface CaseRecord {
+  ring_id: number;
+  status: CaseStatus;
+  assignee: string | null;
+  label: CaseLabel | null;
+  events: CaseEvent[];
+}
+
+export interface CaseEventRequest {
+  analyst: string;
+  action: CaseAction;
+  status?: CaseStatus;
+  label?: CaseLabel;
+  note?: string;
+}
+
+export interface EarlyRingEdge {
+  edge_id: number;
+  ts: number;
+  from: string;
+  to: string;
+  usd: number;
+  prob: number;
+  flagged: boolean;
+}
+
+export interface EarlyReason {
+  feature: string;
+  label: string;
+  mean_value: number;
+  mean_contribution: number;
+  n_edges: number;
+}
+
+export interface EarlyRingDetail {
+  ring: EarlyRing;
+  accounts: { acct_key: string; n_sent: number; n_received: number }[];
+  edges: EarlyRingEdge[];
+  growth: { ts: number; accounts: number; usd: number }[];
+  reasons: EarlyReason[];
+  watchlist: { acct_key: string; score: number; links: number }[];
+  pattern: { pattern_id: number; type: string; overlap: number } | null;
+  narrative: string;
+  case: CaseRecord;
+}
