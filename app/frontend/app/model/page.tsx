@@ -33,7 +33,7 @@ export default async function ModelCard() {
       <section className="glow-panel light-cobalt panel" aria-labelledby="training">
         <h2 id="training">Training and evaluation</h2>
         <div className="prose">
-          <p>The temporal split assigns the earliest <span className="mono">60%</span> of data to training, the next <span className="mono">20%</span> to validation and the final <span className="mono">20%</span> to test. The headline metric is minority-class test F1 using argmax. The tuned decision threshold is chosen on validation and evaluated separately on test.</p>
+          <p>The temporal split uses whole days: 1–6 Sep 2022 for training, 7–8 Sep for validation and 9–18 Sep for test, which is <span className="mono">64%</span>, <span className="mono">19%</span> and <span className="mono">17%</span> of the transactions. The headline metric is minority-class test F1 using argmax. The tuned decision threshold is chosen on validation and evaluated separately on test.</p>
         </div>
         {!result.ok ? <ServerError message={result.message} /> : models.length ? (
           <dl className="inline-facts">

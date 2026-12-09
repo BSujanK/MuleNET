@@ -86,6 +86,10 @@ def load_transactions(db: duckdb.DuckDBPyConnection, raw: Path, cache: Path) -> 
     """).fetchone()
     if n_joined != n_raw:
         raise ValueError(f"{cache / 'split_ids.parquet'}: edge IDs do not match edge_map")
+    for split, rows, positives in db.execute("""
+        SELECT split, count(*), count(*) FILTER (WHERE is_laundering = 1) FROM transactions GROUP BY split ORDER BY split
+    """).fetchall():
+        logging.info("%s: %d rows, %d laundering", split, rows, positives)
     logging.info("Tail starts at %s 00:00 UTC: %d rows, %d positives", day, tail_rows, tail_positives)
     return cutoff
 

@@ -14,7 +14,9 @@ Base: upstream `770a891`, vendored as `fa30f63`.
 - `MegaGNN/mulenet.py` adds CPU-only helpers for CSV formatting, dataset sidecars, cache locking, best-epoch exports, the F1 check and continuation.
 - `MegaGNN/train/custom_train.py` exports every new validation F1 best and runs export-only inference for target edges omitted by the sampler.
 - `MegaGNN/train/custom_train.py` saves resumable checkpoints, restores the best export and ends the session cleanly at the wall-clock limit or target epoch.
-- `MegaGNN/utils.py` copies the source run into the destination before the custom trainer loads it.
-- `configs/mulenet/AML-Small-HI-MEGA-PNA.yaml` and `configs/mulenet/AML-Small-HI-Multi-PNA-EU.yaml` add Kaggle runtime overrides to the upstream configs.
+- `MegaGNN/utils.py` turns on `train.auto_resume` when `train.resume_from` is set, and copies the source run into the destination only when the destination has no checkpoint yet, so a restarted session keeps its own newer checkpoints. The trainer raises `FileNotFoundError` if the source holds no checkpoint.
+- `MegaGNN/train/custom_train.py` applies export and continuation only to AML Small-HI runs (or when a wall-clock budget or source run is set). There, `max_epoch` is the total epoch target rather than a count added to the start epoch, and the zero-shot evaluation is skipped. Other datasets keep upstream `auto_resume`. The export requires `metric_best: f1`, `metric_agg: argmax` and the `hetero_edge` head, and fails before training otherwise.
+- `MegaGNN/mulenet.py` writes `run_metrics.json` with `target_epochs` and `stopped_reason` (`in_progress`, `max_epoch` or `wall_clock`), and logs `EXPORT_MISMATCH` and `EXPORT_COVERAGE` lines that the Kaggle script collects.
+- `configs/mulenet/AML-Small-HI-MEGA-PNA.yaml` copies `configs/PNA/AML-Small-HI-MEGA-PNA.yaml`, and `configs/mulenet/AML-Small-HI-Multi-PNA-EU.yaml` copies `configs/PNA/AML-Small-HI-Multi-PNA.yaml` under a new name. Both change only `out_dir` and `dataset.dir` to Kaggle paths, `wandb.use` to `False`, `ckpt_period` to 4 (equal to `eval_period`), and add `max_wall_hours: 10.5`.
 - `requirements.txt` pins a PyArrow release compatible with the trainer's NumPy 1.x environment.
 - `tests/test_export.py` verifies the artifact contract and resume, cache and CSV helpers on CPU.

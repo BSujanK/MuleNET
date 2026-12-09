@@ -1,4 +1,4 @@
-Vendored MEGA-GNN-TMLR (MIT, LICENSE and NOTICE kept) with the patches that export per-edge val/test probabilities, disable wandb by default and checkpoint every eval.
+Vendored MEGA-GNN-TMLR (MIT, LICENSE and NOTICE kept) with MuleNet patches: per-edge val/test probability export, a wall-clock stop, continuation from an earlier run (`train.resume_from`), and checkpoints every `ckpt_period` epochs, at each new best and at the stop. The two `configs/mulenet` configs turn wandb off and set `ckpt_period` to 4. Full list: [PATCHES.md](PATCHES.md).
 
 # MegaGNN
 

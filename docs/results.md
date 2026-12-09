@@ -39,7 +39,8 @@ they came out.
 | MEGA-PNA | 42 | 92 of 210 | 31 | 65.64 | 74.02 | 75.96 | 0.745 | 0.736 | 0.748 |
 
 The Multi-PNA+EU seeds ran in two Kaggle sessions: 124 epochs, then a second session that loaded the epoch-123
-checkpoint and finished at 250. The MEGA-PNA seeds stopped at the 11.25-hour wall-clock limit each session was given.
+checkpoint and finished at 250. The MEGA-PNA seeds stopped at the wall-clock budget each session was given: 10.5 hours for seeds 18 and 42, 11.25
+hours for seeds 0 and 1.
 Their validation F1 had peaked 50 or more epochs before that.
 
 ## Mule rings

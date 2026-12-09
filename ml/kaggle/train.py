@@ -3,8 +3,9 @@
 Each job in JOBS trains one (model, seed, gpu, target epochs) on its own GPU until max_epoch or the wall-clock stop,
 exporting val/test scores at every new best validation epoch. Teammates edit OWNER, JOBS and RESUME only.
 A job listed in RESUME continues from the checkpoint files of its earlier run (the *.ckpt files plus
-edge_scores.parquet and run_metrics.json), downloaded from the repo's wave2-resume branch, so no private
-input is attached to the notebook.
+edge_scores.parquet and run_metrics.json), downloaded from RESUME_BASE, the repo's wave2-resume branch pinned to
+one commit, so no private input is attached to the notebook.
+A RESUME entry maps (model, seed) to (folder under RESUME_BASE, checkpoint file names).
 Output: /kaggle/working/runs/<cfg>/<seed>/ per job, plus /kaggle/working/wave/summary.json.
 """
 import glob

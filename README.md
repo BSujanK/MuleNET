@@ -114,10 +114,12 @@ flowchart LR
 
 - AMLworld is synthetic. Nothing here has been tested on real bank data, and it is not fit for real AML decisions.
 - Only HI-Small was run. Multi-PNA+EU has 2 seeds where the design asked for 3, so the dashboard marks it preliminary.
-- The MEGA-PNA runs stopped at Kaggle's 12-hour limit after 92 to 99 of 210 epochs. Their best validation epochs were
-  27 to 43, well before the stop.
+- The MEGA-PNA runs stopped at the time budget each session was given (10.5 or 11.25 hours, inside Kaggle's 12-hour
+  limit) after 92 to 99 of 210 epochs. Their best validation epochs were 27 to 43, well before the stop.
 - The test days end with a dense run of laundering from 11 Sep (1,108 transfers, 655 laundering). Without it the
   4-seed average scores 65.95 F1. [docs/results.md](docs/results.md) gives both figures.
+- The models use the payment format as an input, as the papers do. In HI-Small, 4,483 of the 5,177 laundering transfers (87%) are
+  paid by ACH, so that field carries much of the signal. The ablation without it was not run.
 - The dataset's licence is set on its Kaggle page and is separate from this repo's.
 
 ## Credits and licence
