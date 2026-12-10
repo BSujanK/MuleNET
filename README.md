@@ -135,7 +135,8 @@ flowchart LR
 - AMLworld is synthetic. Nothing here has been tested on real bank data, and it is not fit for real AML decisions.
 - The dashboard has no login and is meant for one analyst on one machine. See [SECURITY.md](SECURITY.md).
 - Every laundering pattern that starts in the HI-Small test days opens with an ACH transfer, and outside the dense tail
-  ACH transfers are 0.6% to 0.8% laundering against 0.04% or less for every other payment format. The payment format is the early-warning
+  ACH transfers are 0.6% to 0.8% laundering against 0.04% or less for every other payment format; 4,483 of the 5,177
+  laundering transfers in HI-Small (87%) are ACH. The payment format is the early-warning
   model's strongest feature (30% of its gain), so its alerts on a pattern's first transfer measure what this generator
   makes detectable, not how a real ring would look. The ablation without it is in [docs/results.md](docs/results.md).
 - Only HI-Small was run. Multi-PNA+EU has 2 seeds where the design asked for 3, so the dashboard marks it preliminary.

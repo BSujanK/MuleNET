@@ -1328,10 +1328,10 @@
     }
   ],
   "rings": {
-    "n_rings": 10,
-    "matched": 8,
-    "watchlist_precision": 0.0625,
-    "watchlist_base_rate": 0.0418
+    "n_rings": 9,
+    "matched": 7,
+    "watchlist_precision": 0.0465,
+    "watchlist_base_rate": 0.0475
   },
   "window": {
     "start_ts": 1662681781,

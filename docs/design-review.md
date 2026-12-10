@@ -1,5 +1,12 @@
 # Goldfish Review Report
 
+Status: review of the design draft, 7 Dec 2026, kept as written. The resolutions in [design.md](design.md) §7 and
+the as-built notes in §8 decide. Recommendations below that the build did not follow: the B4 threshold grid
+(thresholds maximise F1 over every distinct validation probability), per-seed fields and `std_ddof` (B4), a
+`failed.json` per run (B2: failures are recorded in `summary.json`), `ci95` on ring recall (M5), a tuned no-tail F1
+(M7), positive and tail counts in `metrics.json` (N4, logged only), account Jaccard for overlap (N5: edge Jaccard
+is used), and Python 3.9 from the upstream pins (N2: the kernels use 3.10).
+
 **Target:** `C:\Users\sujan\MuleNet\docs\design.md` (lines 1-176)
 **Research basis given to every reviewer:** `C:\Users\sujan\MuleNet\docs\research-report.md`
 **Date:** 2026-12-07. The deadline is 2026-12-09 04:00 IST and wave 1 launches at about 03:00 IST.

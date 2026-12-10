@@ -80,7 +80,8 @@ The user is submitting a deep-learning prototype that replicates IBM Research's 
 | `ml/kaggle/train.py` | Training kernel template for one wave: the owner fills in `COMMIT` and `WALL_HOURS` and sets `OWNER`, `JOBS` (model, seed, GPU, target epochs) and `RESUME`; it builds the environment inline and runs one job per GPU |
 | `ml/post/` | Merges run outputs, picks thresholds on val, builds the seed ensemble, scores accounts, extracts rings, joins Patterns, writes the artifacts and `metrics.json` to `--out` and `runs_manifest.json` beside it |
 | `app/backend/` | FastAPI, read-only over the artifacts, DuckDB over the Parquet files in `MULENET_ARTIFACTS`. The one write is the append-only case store ([early-warning.md](early-warning.md) §5) |
-| `app/frontend/` | Next.js App Router pages: Overview, Alerts, Accounts, Rings, Model card, and detail pages for a transaction, an account and a ring |
+| `ml/early/` | The early-warning model, earliness replay, early rings and watchlist, specified in [early-warning.md](early-warning.md) |
+| `app/frontend/` | Next.js App Router pages: Overview, Alerts, Accounts, Rings, Early warning, Cases, Model card, and detail pages for a transaction, an account, a ring and an early ring's case |
 | `artifacts/fixtures/` | A small synthetic artifact set obeying §3.2, so the app is built before training ends |
 
 ### 3.2 Interfaces
@@ -98,9 +99,9 @@ The user is submitting a deep-learning prototype that replicates IBM Research's 
 - `rings.parquet`: `ring_id int32, n_accounts int32, n_edges int32, total_amount_usd f64 nullable, max_risk f32, first_ts int64, last_ts int64, matched_pattern_id int32 nullable, matched_type str nullable, overlap f32`
 - `ring_edges.parquet`: `ring_id int32, edge_id int64`
 - `patterns.parquet`: `pattern_id int32, type str, edge_id int64`
-- `metrics.json`: per model, `{seeds:[...], f1_mean, f1_std, pr_auc_mean, precision_mean, recall_mean, threshold, threshold_source:"val"}`, plus `f1_no_tail`, `ring_recall_A`, `ring_recall_B`, and a `published` block with cited numbers
+- `metrics.json`: per model, the seeds, F1 at the argmax and at the validation-tuned threshold (`f1_argmax_*`, `f1_tuned_*`), the argmax F1 without the tail (`f1_no_tail_argmax_*`), precision, recall, PR-AUC and the threshold; ring recall under `rings` (`A`, `B`, `A_no_tail`, `B_no_tail`); and a `published` block with cited numbers. `ml/post/contract.py` holds the exact schema
 
-**HTTP API** (all GET except `POST /api/cases/{ring_id}/events`, which appends to the case store described in [early-warning.md](early-warning.md) §5; JSON, cursor pagination `?limit=<=500&cursor=` on the list routes):
+**HTTP API** (all GET except `POST /api/cases/{ring_id}/events`, which appends to the case store described in [early-warning.md](early-warning.md) §5; JSON, cursor pagination `?limit=<=500&cursor=` on `/api/transactions`, `/api/accounts`, `/api/rings` and `/api/early/rings`; `/api/activity`, `/api/search` and the histogram return short plain lists):
 - `/api/health`
 - `/api/metrics`
 - `/api/overview/series`, `/api/overview/histogram`, `/api/overview/patterns`: the Overview panels. Series and histogram take `model=` (the histogram also `bins=`, the series `bucket=hour`); `patterns` accepts `model=` but always reports the default model, because accounts and rings are built with it
@@ -125,7 +126,7 @@ Errors are `{error: {code, message}}`, with 400, 404, 405 (any method other than
 **Failure paths:**
 - **Environment build fails:** the kernel exits non-zero within 15 minutes, which the monitor sees. Switch to fallback D2(a). A training job that fails in its first 30 minutes stops all jobs in the kernel.
 - **12 h cap reached mid-run:** the last checkpoint and the best-so-far `edge_scores.parquet` are already on disk, because they are written at every eval. Resume by listing the job in `RESUME`, which downloads the earlier run's checkpoints and export from the repo's `wave2-resume` branch and passes them as `train.resume_from` (see §8).
-- **A teammate's run is missing or partial:** `ml/post` uses only runs whose `metrics.json` exists. The seed count in the UI comes from the data, never a constant.
+- **A teammate's run is missing or partial:** `ml/post` uses only runs whose `export/run_metrics.json` exists. The seed count in the UI comes from the data, never a constant.
 - **Artifact schema mismatch:** the backend validates columns at start-up and refuses to start, naming the file and column.
 - **Concurrent access:** DuckDB is opened read-only, so the artifacts have no write races. The case store is SQLite, appended to by a connection per request, so concurrent appends are all kept.
 
@@ -263,6 +264,19 @@ as the plan it was; S8 (live scoring) was not built.
   250 for Multi-PNA+EU. The reason for these values was not recorded. `docs/calibration.md` gives E against both.
 - **Ring-recall headline.** The research proposed Recipe B as the headline. The Overview leads with Recipe A, with B
   beside it; the README, the Model card and `docs/results.md` report both, with and without the tail.
-- **Payment format.** The ablation without `Payment Format` recommended by the research was not run. The README
-  states that ACH carries 87% of the laundering.
+- **Payment format.** The ablation without `Payment Format` recommended by the research was run for the
+  early-warning model only (`docs/results.md`), not for the GNNs. In HI-Small 4,483 of the 5,177 laundering transfers
+  (87%) are ACH; the README states it.
+- **Best model (§6, M5).** Ring recall and the account and ring artifacts use one default model, picked by a fixed
+  order: the MEGA-PNA ensemble if present, then MEGA-PNA, then Multi-PNA+EU (`ml/post/build.py`), not by a metric.
+- **No-tail F1 (M6).** Only the argmax F1 has a no-tail variant; there is no tuned no-tail F1.
+- **Published numbers (M9).** The `published` block stores the two papers' figures (74.01 and 68.16). The 67.35 ± 2.89
+  MEGA re-run is cited in the docs only.
+- **Truncated runs (G2, M2).** `runs[].status`, `epochs_run` and `target_epochs` are stored, but the dashboard shows
+  only the seed count and the "Preliminary" mark; truncation is stated in the README and `docs/results.md`.
+- **Environment fallback (D2, G1).** The fallback D2(a) and the 10 and 15 minute limits on the environment build were
+  not built; the build in `train.py` and `calibrate.py` has no timeout.
+- **Settings.** The API also reads `MULENET_CASES`, `MULENET_ALLOWED_HOSTS` and `MULENET_FRONTEND_ORIGIN`, and the
+  frontend `NEXT_PUBLIC_API_BASE`; `app/README.md` lists them with their defaults. Without `MULENET_ARTIFACTS` the app
+  serves the fixtures.
 

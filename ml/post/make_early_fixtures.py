@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from ml.early.contract import (  # noqa: E402
     CADENCES, CRITERIA, EARLY_SCHEMA_VERSION, EARLY_SCHEMAS, EARLY_SCORERS, validate_early,
 )
+from ml.early.rings import MIN_ACCOUNTS  # noqa: E402
 
 SEED = 0
 THRESHOLD = 0.5
@@ -133,7 +134,8 @@ def _components(edges: list[dict]) -> list[list[dict]]:
     groups: dict[str, list[dict]] = defaultdict(list)
     for row in edges:
         groups[find(row["src"])].append(row)
-    return sorted(groups.values(), key=lambda g: (min(r["ts"] for r in g), min(r["edge_id"] for r in g)))
+    rings = [g for g in groups.values() if len({end for r in g for end in (r["src"], r["dst"])}) >= MIN_ACCOUNTS]
+    return sorted(rings, key=lambda g: (min(r["ts"] for r in g), min(r["edge_id"] for r in g)))
 
 
 def _rings(components: list[list[dict]], prob: dict[int, float], usd: dict[int, float],

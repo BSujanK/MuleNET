@@ -247,7 +247,7 @@ def test_rings_default_to_newest_first_with_status_new(client):
 
 
 @pytest.mark.parametrize("sort,field,has_ties", [
-    ("first_alert", "first_alert_ts", False), ("usd", "usd", True), ("size", "n_accounts", True),
+    ("first_alert", "first_alert_ts", False), ("usd", "usd", False), ("size", "n_accounts", True),
     ("risk", "max_prob", False),
 ])
 def test_rings_paginate_through_ties_without_gaps_or_duplicates(client, sort, field, has_ties):
