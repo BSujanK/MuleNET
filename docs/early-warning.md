@@ -16,23 +16,23 @@ Two facts from this repo shape the design:
   neighbours with no time filter. A test transfer's score can use transfers made up to nine days later. That is the
   IBM benchmark protocol and stays as the end-of-window view; the early-warning path must be causal.
 - **Laundering patterns unfold over days.** In `HI-Small_Patterns.txt` the median pattern runs 74.7 hours from its
-  first to its last transfer (quartiles 32.6 and 90.9), with 8 accounts and 6.5 transfers. 86 patterns start inside
+  first to its last transfer (quartiles 32.8 and 90.9), with 8 accounts and 6.5 transfers. 86 patterns start inside
   the test window (9–18 Sep); 97 more were already running when it opened and are left-censored.
 
 ## 2. What is built
 
 | # | Feature | Where |
 |---|---|---|
-| F1 | Causal transaction features: per-account velocity over 6 h, 24 h and 72 h windows, fan-in, fan-out, pass-through, delay since the sender or receiver last received money, pair history, reciprocal transfers, three-account cycle closure, scatter-gather shared-intermediary counts, amount, payment format and currency. Each transfer's features use only the transfer itself and transfers from earlier minutes (§3). | `ml/early/features.py` |
-| F2 | Early-warning model: LightGBM on the features, trained on train days, early-stopped on validation days, threshold tuned on validation F1. CPU only. | `ml/early/model.py` |
-| F3 | Context rule: a transfer whose score is below the threshold but above a lower one is alerted when either account had an alert in the 72 hours before its minute. The lower threshold is tuned on validation. | `ml/early/model.py` |
-| F4 | Reasons: the top three feature contributions (LightGBM `pred_contrib`) for every alerted transfer, with a plain-language label. | `ml/early/model.py` |
+| F1 | Causal transaction features: per-account velocity over 6 h, 24 h and 72 h windows, fan-in, fan-out, pass-through, delay since the sender or receiver last received money (null when nothing arrived in the previous 72 h), pair history, reciprocal transfers, three-account cycle closure, scatter-gather shared-intermediary counts, amount, payment format and currency. Each transfer's features use only the transfer itself and transfers from earlier minutes (§3). | `ml/early/features.py` |
+| F2 | Early-warning model: LightGBM on the features, trained on train days after their first 72 hours (so every window is full), early-stopped on validation days, threshold tuned on validation F1. CPU only. | `ml/early/model.py` |
+| F3 | Context rule: a transfer whose score is below the threshold but above a lower one is alerted when either account had a primary alert (score at or above the threshold) in the 72 hours before its minute. Context alerts do not chain. The lower threshold is tuned on validation. | `ml/early/model.py` |
+| F4 | Reasons: up to three features with the largest positive contributions (LightGBM `pred_contrib`) for every transfer alerted with the context rule, with a plain-language label. | `ml/early/model.py` |
 | F5 | Earliness benchmark: a time-ordered replay that records, for each pattern, when it was first alerted and how much of it had happened by then. | `ml/early/replay.py` |
 | F6 | Early rings: connected groups of alerted transfers in the test window, with their growth over time. | `ml/early/rings.py` |
-| F7 | Watchlist: personalized PageRank from each early ring's accounts, listing the linked accounts not yet alerted. | `ml/early/rings.py` |
+| F7 | Watchlist: personalized PageRank from each early ring's accounts, divided by each account's number of transfers; the ten highest accounts that no alert in the test window touches. | `ml/early/rings.py` |
 | F8 | Case management: one case per early ring, with status, notes, analyst feedback and an append-only action log in a local SQLite file. | `app/backend` |
 | F9 | Draft report narrative per ring, built from the ring's facts. The analyst edits it before filing. | `app/backend` |
-| F10 | Dashboard: an Early warning page with a replay clock, the earliness results, the ring queue and the case page. The replay lists the rings an analyst would have had at the clock time, ordered by when each became a ring (§5), and labels the matched pattern as hindsight. | `app/frontend` |
+| F10 | Dashboard: an Early warning page with the earliness results and a replay clock, a Cases page with the ring queue, and a case page per ring. The replay lists the rings an analyst would have had at the clock time, ordered by when each became a ring (§5), and labels the matched pattern as hindsight. | `app/frontend` |
 
 Not built, and why: retraining the GNN on time-truncated graphs needs Kaggle GPU time (research rank 4); streaming
 per-node memory such as TGN is only needed if hourly re-scoring is too slow (rank 6); the evasion stress test
@@ -45,8 +45,8 @@ column of `transactions.parquet`. The tail is `in_tail` (from 11 Sep 00:00 UTC).
 
 **Same minute.** AMLworld timestamps are whole minutes and do not order the transfers inside a minute. A transfer's
 features therefore see the transfer itself and transfers from earlier minutes, never another transfer of the same
-minute; the context rule does the same with alerts. `--same-minute` builds the variant that sees the whole minute, as an
-ablation (results in `docs/results.md`).
+minute; the context rule does the same with alerts. `--same-minute` builds the variant whose features see the whole
+minute, as an ablation (results in `docs/results.md`); its context rule stays strict.
 
 **Amounts.** USD-equivalent: `amount_paid` times the currency's median `amount_recv / amount_paid` over train-day
 transfers received in US dollars. Bitcoin and every other currency in the data have such transfers.
@@ -59,7 +59,7 @@ left out of the two-hop features, the rings and the watchlist, so one busy accou
 | Scorer | Causal | Alert rule |
 |---|---|---|
 | `early_gbt` | yes | prob ≥ validation threshold |
-| `early_ctx` | yes | `early_gbt`, or prob ≥ lower threshold with an alert on either account in the 72 h before its minute |
+| `early_ctx` | yes | `early_gbt`, or prob ≥ lower threshold with an `early_gbt` alert on either account in the 72 h before its minute |
 | `mega_pna_ens` | no | the GNN ensemble's `flagged` column; scores used the whole test window, so its earliness is an upper bound |
 
 **Cadences.** When an alert reaches an analyst: `realtime` (the transfer's own minute), `hourly` (end of the hour),
@@ -110,7 +110,8 @@ They are optional: without them the app works as before and the early routes ans
   "features": [{"feature": "u_fanout_24h", "label": "Sender's distinct recipients, 24 h", "gain_share": 0.0}],
   "summary": [{"scorer": "early_gbt", "causal": true, "cadence": "realtime", "criterion": "edge", "subset": "all",
                "n_patterns": 0, "caught": 0, "catch_rate": 0.0, "catch_rate_ci": [0.0, 0.0],
-               "median_lead_hours": 0.0, "median_lead_ci": [0.0, 0.0], "median_transfer_share": 0.0,
+               "median_lead_hours": 0.0, "median_lead_ci": [0.0, 0.0], "caught_at_start": 0,
+               "median_lead_hours_later": 0.0, "median_transfer_share": 0.0,
                "median_accounts_at_alert": 0.0, "usd_before_share": 0.0, "caught_within_24h": 0.0,
                "alerts_per_day": 0.0}],
   "rings": {"n_rings": 0, "matched": 0, "watchlist_precision": 0.0, "watchlist_base_rate": 0.0},
@@ -119,7 +120,10 @@ They are optional: without them the app works as before and the early routes ans
 }
 ```
 
-Medians and intervals are `null` when no pattern was caught.
+`val_f1`, `test_f1`, `test_f1_no_tail` and `test_f1_ctx` are percentages; `precision`, `recall`, `pr_auc` and every
+rate or share in `summary` are fractions. The medians, `median_lead_ci` and `median_lead_hours_later` are `null` when
+no pattern (or no later pattern) was caught; `catch_rate_ci` is then `[0, 0]`. The build checks its output with
+`validate_early` and fails on any error. `--work <dir>` (default `.mulenet/early`) holds its DuckDB file.
 
 ## 5. API
 
@@ -131,9 +135,9 @@ Existing routes are unchanged. New routes:
 | `GET /api/early/patterns?scorer=&cadence=&criterion=&subset=` | earliness rows for one combination, ordered by `start_ts`; defaults `early_ctx`, `hourly`, `edge`, `all` |
 | `GET /api/early/timeline?at=<ts>` | `{at, alerts, rings:[{ring_id, n_accounts, n_edges, first_alert_ts, formed_ts, last_ts, usd, max_prob, matched_type}], hourly:[{ts, alerts}]}`: rings are the connected groups of ring-edge alerts with `ts ≤ at` that span at least 3 accounts; `hourly` covers the whole window. `at` defaults to the window end and must lie inside it |
 | `GET /api/early/rings?status=&sort=&cursor=&limit=` | page of early rings joined with case status; sort `first_alert` (default, newest first), `usd`, `size`, `risk` |
-| `GET /api/early/rings/{ring_id}` | ring, accounts (with role counts), edges (`edge_id, ts, from, to, usd, prob, flagged`), growth (cumulative accounts and USD by edge time), top 5 ring reasons (mean contribution over its edges), watchlist, matched pattern, draft narrative, case |
+| `GET /api/early/rings/{ring_id}` | ring, accounts (with role counts), edges (`edge_id, ts, from, to, usd, prob, flagged, flagged_ctx`; `usd` is null without a rate), growth (cumulative accounts and USD by edge time), top 5 ring reasons (ranked by summed contribution over its edges, with the mean contribution and value over the edges citing each, and how many cite it), watchlist, matched pattern, draft narrative, case |
 | `GET /api/cases/{ring_id}` | `{ring_id, status, assignee, label, events:[{id, at, analyst, action, status, label, note}]}` |
-| `POST /api/cases/{ring_id}/events` | body `{analyst, action, status?, label?, note?}`; appends one event and returns the case |
+| `POST /api/cases/{ring_id}/events` | body `{analyst, action, status?, label?, note?}`; appends one event and returns the case with 201 |
 
 The timeline replays what an analyst would have had at `at`, so it does not use the final ring grouping: it groups the
 alerts made up to `at` into connected components over their accounts, and keeps components with at least 3 accounts.
@@ -151,7 +155,8 @@ and tabs). Each action carries only its own field: `status` needs `status` and n
 and nothing else, `note` and `assign` need `note` and nothing else. Anything else is a 400, so one event can never
 change a case in a way its action does not name. Events are never updated or deleted. The case file is
 `MULENET_CASES` (default `.mulenet/cases.sqlite` under the repo, gitignored); artifacts stay read-only. Only the case
-route accepts POST; every other non-GET request still answers 405. CORS allows GET and POST from the frontend origin.
+route accepts POST; every other non-GET request still answers 405, except that the
+`Content-Length` checks below run first on any POST. CORS allows GET and POST from the frontend origin.
 
 Ring ids are renumbered on every rebuild, so events are stored under a ring key: the first 16 hex characters of the
 SHA-256 of the ring's `edge_id`s, sorted and joined with commas, computed from `early_ring_edges` at startup. The API
@@ -161,7 +166,8 @@ edges; a ring that gained or lost an edge starts a new case. A case file written
 
 The API answers only to the `Host` values in `MULENET_ALLOWED_HOSTS` (comma-separated, default `127.0.0.1,localhost`),
 which stops a web page from reaching it through DNS rebinding; any other host gets 400. A POST body over 16 KiB gets 413
-before it is parsed, and a POST without a `Content-Length` header gets 411. If the case file cannot be opened at startup
+before it is parsed, a POST without a `Content-Length` header gets 411,
+and one whose `Content-Length` is not a number gets 400. If the case file cannot be opened at startup
 (an unwritable path or a refused old file), the app logs the error and keeps serving; `GET /api/cases/{ring_id}`,
 `POST /api/cases/{ring_id}/events`, `GET /api/early/rings` and `GET /api/early/rings/{ring_id}`, which include case
 state, answer 503 with the error code `cases_unavailable`, and every other route works.
