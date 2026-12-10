@@ -279,4 +279,9 @@ as the plan it was; S8 (live scoring) was not built.
 - **Settings.** The API also reads `MULENET_CASES`, `MULENET_ALLOWED_HOSTS` and `MULENET_FRONTEND_ORIGIN`, and the
   frontend `NEXT_PUBLIC_API_BASE`; `app/README.md` lists them with their defaults. Without `MULENET_ARTIFACTS` the app
   serves the fixtures.
+- **Details not stated above.** The tail starts on the first day after the busiest day whose transfer count falls
+  below 1% of the median daily count (`ml/post/transactions.py`). The Overview series counts flagged amounts in US
+  dollars only. `ml.post.build` writes into a temporary folder beside `--out` and moves the result into place, so a
+  failed build leaves the previous artifacts untouched; it writes `runs_manifest.json` beside `--out` even when it fails. Ring overlap is an edge Jaccard against the pattern's full
+  edge set, including edges outside the test days.
 
