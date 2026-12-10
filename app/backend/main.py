@@ -20,6 +20,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from ml.early.contract import (
     CADENCES, CASE_STATUSES, CRITERIA, EARLY_SCORERS, SUBSETS, has_early, validate_early,
 )
+from ml.early.rings import MIN_ACCOUNTS
 from ml.post.contract import validate_artifacts
 
 from .cases import CaseStore, CaseStoreError, ring_key
@@ -503,6 +504,50 @@ def find_early_ring(store: Store, ring_id: int) -> dict:
     return rows[0]
 
 
+def timeline_rings(edges: list[dict]) -> list[dict]:
+    """Groups of alerted transfers connected so far that span at least MIN_ACCOUNTS accounts.
+
+    `edges` must be ordered by (ts, edge_id). A group is formed at the transfer that first gives it
+    MIN_ACCOUNTS accounts; when groups merge, the merged group is formed at the earliest time of the
+    parts that had formed. Rows are newest-formed first, then by ring id and first alert.
+    """
+    parent: dict[str, str] = {}
+    size: dict[str, int] = {}
+    formed: dict[str, int | None] = {}
+
+    def find(account: str) -> str:
+        if account not in parent:
+            parent[account], size[account], formed[account] = account, 1, None
+        while parent[account] != account:
+            parent[account] = parent[parent[account]]
+            account = parent[account]
+        return account
+
+    for edge in edges:
+        a, b = find(edge["src"]), find(edge["dst"])
+        if a != b:
+            parent[b] = a
+            size[a] += size[b]
+            times = [time for time in (formed[a], formed[b]) if time is not None]
+            formed[a] = min(times) if times else None
+        if formed[a] is None and size[a] >= MIN_ACCOUNTS:
+            formed[a] = edge["ts"]
+    groups: dict[str, dict] = {}
+    for edge in edges:
+        root = find(edge["src"])
+        if size[root] < MIN_ACCOUNTS:
+            continue
+        group = groups.setdefault(root, {
+            "ring_id": edge["ring_id"], "n_accounts": size[root], "n_edges": 0, "first_alert_ts": edge["ts"],
+            "formed_ts": formed[root], "usd": 0.0, "max_prob": edge["prob"],
+        })
+        group["n_edges"] += 1
+        group["last_ts"] = edge["ts"]
+        group["usd"] += edge["usd"] or 0.0
+        group["max_prob"] = max(group["max_prob"], edge["prob"])
+    return sorted(groups.values(), key=lambda g: (-g["formed_ts"], g["ring_id"], g["first_alert_ts"]))
+
+
 @early_routes.get("/api/early/summary")
 def early_summary(early: EarlyArtifacts) -> dict:
     return early.summary
@@ -530,22 +575,13 @@ def early_timeline(store: Db, early: EarlyArtifacts, at: Timestamp = None):
         at = end
     if not start <= at <= end:
         raise HTTPException(400, f"at must lie within the window {start} to {end}.")
-    rings = store.rows(f"""
-        WITH so_far AS ({RING_EDGES} WHERE s.flagged_ctx AND t.ts <= ?),
-        accounts AS (
-            SELECT ring_id, count(DISTINCT account) AS n_accounts
-            FROM (SELECT ring_id, src AS account FROM so_far UNION ALL SELECT ring_id, dst FROM so_far)
-            GROUP BY ring_id
-        ),
-        totals AS (
-            SELECT ring_id, count(*) AS n_edges, min(ts) AS first_alert_ts, max(ts) AS last_ts,
-                   coalesce(sum(usd), 0) AS usd, max(prob) AS max_prob
-            FROM so_far GROUP BY ring_id
-        )
-        SELECT totals.*, accounts.n_accounts, r.matched_type
-        FROM totals JOIN accounts USING (ring_id) JOIN early_rings r USING (ring_id)
-        ORDER BY first_alert_ts DESC, ring_id
+    edges = store.rows(f"""
+        SELECT ring_id, edge_id, ts, src, dst, prob, usd
+        FROM ({RING_EDGES} WHERE s.flagged_ctx AND t.ts <= ?) AS so_far ORDER BY ts, edge_id
     """, [at])
+    matched = {row["ring_id"]: row["matched_type"]
+               for row in store.rows("SELECT ring_id, matched_type FROM early_rings")}
+    rings = [{**ring, "matched_type": matched[ring["ring_id"]]} for ring in timeline_rings(edges)]
     alerts = store.rows("""
         SELECT t.ts // 3600 * 3600 AS hour, count(*) FILTER (WHERE t.ts <= ?) AS so_far, count(*) AS alerts
         FROM early_scores s JOIN transactions t USING (edge_id) WHERE s.flagged_ctx GROUP BY 1

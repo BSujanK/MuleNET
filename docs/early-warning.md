@@ -32,7 +32,7 @@ Two facts from this repo shape the design:
 | F7 | Watchlist: personalized PageRank from each early ring's accounts, listing the linked accounts not yet alerted. | `ml/early/rings.py` |
 | F8 | Case management: one case per early ring, with status, notes, analyst feedback and an append-only action log in a local SQLite file. | `app/backend` |
 | F9 | Draft report narrative per ring, built from the ring's facts. The analyst edits it before filing. | `app/backend` |
-| F10 | Dashboard: an Early warning page with a replay clock, the earliness results, the ring queue and the case page. | `app/frontend` |
+| F10 | Dashboard: an Early warning page with a replay clock, the earliness results, the ring queue and the case page. The replay lists the rings an analyst would have had at the clock time, ordered by when each became a ring (§5), and labels the matched pattern as hindsight. | `app/frontend` |
 
 Not built, and why: retraining the GNN on time-truncated graphs needs Kaggle GPU time (research rank 4); streaming
 per-node memory such as TGN is only needed if hourly re-scoring is too slow (rank 6); the evasion stress test
@@ -129,11 +129,19 @@ Existing routes are unchanged. New routes:
 |---|---|
 | `GET /api/early/summary` | `early.json` as stored |
 | `GET /api/early/patterns?scorer=&cadence=&criterion=&subset=` | earliness rows for one combination, ordered by `start_ts`; defaults `early_ctx`, `hourly`, `edge`, `all` |
-| `GET /api/early/timeline?at=<ts>` | `{at, alerts, rings:[{ring_id, n_accounts, n_edges, first_alert_ts, last_ts, usd, max_prob, matched_type}], hourly:[{ts, alerts}]}`: rings and counts from alerted edges with `ts ≤ at`; `hourly` covers the whole window. `at` defaults to the window end and must lie inside it |
+| `GET /api/early/timeline?at=<ts>` | `{at, alerts, rings:[{ring_id, n_accounts, n_edges, first_alert_ts, formed_ts, last_ts, usd, max_prob, matched_type}], hourly:[{ts, alerts}]}`: rings are the connected groups of ring-edge alerts with `ts ≤ at` that span at least 3 accounts; `hourly` covers the whole window. `at` defaults to the window end and must lie inside it |
 | `GET /api/early/rings?status=&sort=&cursor=&limit=` | page of early rings joined with case status; sort `first_alert` (default, newest first), `usd`, `size`, `risk` |
 | `GET /api/early/rings/{ring_id}` | ring, accounts (with role counts), edges (`edge_id, ts, from, to, usd, prob, flagged`), growth (cumulative accounts and USD by edge time), top 5 ring reasons (mean contribution over its edges), watchlist, matched pattern, draft narrative, case |
 | `GET /api/cases/{ring_id}` | `{ring_id, status, assignee, label, events:[{id, at, analyst, action, status, label, note}]}` |
 | `POST /api/cases/{ring_id}/events` | body `{analyst, action, status?, label?, note?}`; appends one event and returns the case |
+
+The timeline replays what an analyst would have had at `at`, so it does not use the final ring grouping: it groups the
+alerts made up to `at` into connected components over their accounts, and keeps components with at least 3 accounts.
+`ring_id` is the final ring the component's edges belong to; two groups that a later alert will join share a
+`ring_id` and appear as two rows. `formed_ts` is the time of the transfer that first gave the group 3 accounts. When
+groups merge, the merged group's `formed_ts` is the earliest `formed_ts` among the parts that had already formed, or
+the merge transfer's time if none had. Rows are ordered by `formed_ts` newest first, then `ring_id` and
+`first_alert_ts`. `matched_type` is the final ring's known pattern, so it comes from labels and is hindsight.
 
 Case rules: `analyst` 1–64 characters; `action` is `status`, `assign`, `note` or `feedback`; `status` is one of `new`,
 `investigating`, `escalated`, `closed_confirmed`, `closed_false_positive`; `label` is `confirmed` or

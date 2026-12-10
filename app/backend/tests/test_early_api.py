@@ -10,9 +10,11 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
 from app.backend.cases import CaseStore, CaseStoreError, ring_key
-from app.backend.main import app, create_service
+from app.backend.main import app, create_service, timeline_rings
 from app.backend.models import MatchedPattern
 from app.backend.narrative import draft_narrative
 from app.backend.store import Store
@@ -101,15 +103,32 @@ def test_patterns_reject_values_outside_the_enums(client, query):
 
 
 def expected_timeline(at):
-    ts = {r["edge_id"]: r["ts"] for r in rows("transactions")}
+    transactions = {r["edge_id"]: r for r in rows("transactions")}
     alerted = {r["edge_id"] for r in rows("early_scores") if r["flagged_ctx"]}
-    so_far = {edge for edge in alerted if ts[edge] <= at}
+    so_far = {edge for edge in alerted if transactions[edge]["ts"] <= at}
+    final_ring = {edge: ring_id for ring_id, edges in ring_edges_by_ring().items() for edge in edges}
+    edges = sorted(edge for edge in so_far if edge in final_ring)
+    accounts = {a: i for i, a in enumerate(sorted(
+        {key(transactions[e], side) for e in edges for side in ("from", "to")}))}
+    graph = coo_matrix(([1] * len(edges), (
+        [accounts[key(transactions[e], "from")] for e in edges], [accounts[key(transactions[e], "to")] for e in edges],
+    )), shape=(len(accounts), len(accounts)))
+    _, label = connected_components(graph, directed=False)
+    members = defaultdict(list)
+    for edge in edges:
+        members[label[accounts[key(transactions[edge], "from")]]].append(edge)
     rings = {}
-    for ring_id, edges in ring_edges_by_ring().items():
-        edges &= so_far
-        if edges:
-            rings[ring_id] = (len(edges), min(ts[e] for e in edges), max(ts[e] for e in edges))
+    for group in members.values():
+        n_accounts = len({key(transactions[e], side) for e in group for side in ("from", "to")})
+        if n_accounts >= 3:
+            times = [transactions[e]["ts"] for e in group]
+            rings[(final_ring[group[0]], min(times))] = (len(group), max(times), n_accounts)
     return len(so_far), rings
+
+
+def timeline_rows(timeline):
+    return {(r["ring_id"], r["first_alert_ts"]): (r["n_edges"], r["last_ts"], r["n_accounts"])
+            for r in timeline["rings"]}
 
 
 def test_timeline_defaults_to_window_end_and_counts_every_alert(client):
@@ -117,14 +136,15 @@ def test_timeline_defaults_to_window_end_and_counts_every_alert(client):
     alerts, rings = expected_timeline(WINDOW["end_ts"])
     assert timeline["at"] == WINDOW["end_ts"]
     assert timeline["alerts"] == alerts == sum(r["flagged_ctx"] for r in rows("early_scores"))
-    assert {r["ring_id"]: (r["n_edges"], r["first_alert_ts"], r["last_ts"]) for r in timeline["rings"]} == rings
+    assert timeline_rows(timeline) == rings
     stored = {r["ring_id"]: r for r in rows("early_rings")}
+    assert {r["ring_id"] for r in timeline["rings"]} == {i for i, r in stored.items() if r["n_accounts"] >= 3}
     for ring in timeline["rings"]:
         assert ring["usd"] == pytest.approx(stored[ring["ring_id"]]["usd_total"])
         assert ring["n_accounts"] == stored[ring["ring_id"]]["n_accounts"]
         assert ring["matched_type"] == stored[ring["ring_id"]]["matched_type"]
-    assert [r["first_alert_ts"] for r in timeline["rings"]] == sorted(
-        (r["first_alert_ts"] for r in timeline["rings"]), reverse=True,
+    assert [(-r["formed_ts"], r["ring_id"], r["first_alert_ts"]) for r in timeline["rings"]] == sorted(
+        (-r["formed_ts"], r["ring_id"], r["first_alert_ts"]) for r in timeline["rings"]
     )
 
 
@@ -148,9 +168,62 @@ def test_timeline_at_window_start_midpoint_and_end_match_the_alerts_so_far(clien
         timeline = client.get("/api/early/timeline", params={"at": at}).json()
         alerts, rings = expected_timeline(at)
         assert timeline["at"] == at and timeline["alerts"] == alerts
-        assert {r["ring_id"]: (r["n_edges"], r["first_alert_ts"], r["last_ts"])
-                for r in timeline["rings"]} == rings
+        assert timeline_rows(timeline) == rings
     assert 0 < len(expected_timeline(midpoint)[1]) < len(expected_timeline(WINDOW["end_ts"])[1])
+
+
+def ring_alert_times(ring_id):
+    transactions = {r["edge_id"]: r for r in rows("transactions")}
+    return sorted((transactions[e]["ts"], e, key(transactions[e], "from"), key(transactions[e], "to"))
+                  for e in ring_edges_by_ring()[ring_id])
+
+
+def test_timeline_leaves_out_a_ring_that_spans_only_two_accounts_so_far(client):
+    (first, _, _, _), (second, _, _, _) = ring_alert_times(0)[:2]
+    assert second > first
+    before = client.get("/api/early/timeline", params={"at": second - 1}).json()
+    assert 0 not in {r["ring_id"] for r in before["rings"]}
+    after = {r["ring_id"]: r for r in client.get("/api/early/timeline", params={"at": second}).json()["rings"]}
+    assert (after[0]["n_accounts"], after[0]["n_edges"], after[0]["formed_ts"]) == (3, 2, second)
+
+
+def test_timeline_shows_only_the_formed_part_of_a_ring_until_its_fragments_join(client):
+    alerts = ring_alert_times(3)
+    formed, joined = alerts[1][0], alerts[3][0]
+    assert formed < alerts[2][0] < joined
+    apart = [r for r in client.get("/api/early/timeline", params={"at": joined - 1}).json()["rings"]
+             if r["ring_id"] == 3]
+    assert [(r["n_accounts"], r["n_edges"], r["formed_ts"]) for r in apart] == [(3, 2, formed)]
+    together = [r for r in client.get("/api/early/timeline", params={"at": joined}).json()["rings"]
+                if r["ring_id"] == 3]
+    assert [(r["n_accounts"], r["n_edges"], r["formed_ts"]) for r in together] == [(5, 4, formed)]
+
+
+def alert(ts, src, dst, ring_id=1):
+    return {"ring_id": ring_id, "edge_id": ts, "ts": ts, "src": src, "dst": dst, "prob": 0.5, "usd": 1.0}
+
+
+def test_a_group_is_formed_when_a_transfer_first_gives_it_three_accounts():
+    rings = timeline_rings([alert(10, "a", "b"), alert(20, "b", "c"), alert(30, "c", "a")])
+    assert [(r["n_accounts"], r["n_edges"], r["formed_ts"], r["first_alert_ts"], r["last_ts"]) for r in rings] == [
+        (3, 3, 20, 10, 30),
+    ]
+
+
+def test_unjoined_fragments_are_separate_rows_with_the_same_ring_id():
+    edges = [alert(10, "a", "b"), alert(20, "b", "c"), alert(30, "x", "y"), alert(40, "y", "z")]
+    rings = timeline_rings(edges)
+    assert [(r["ring_id"], r["formed_ts"], r["n_accounts"]) for r in rings] == [(1, 40, 3), (1, 20, 3)]
+
+
+def test_merged_fragments_keep_the_earliest_formed_time_of_the_parts_already_formed():
+    edges = [alert(10, "a", "b"), alert(20, "b", "c"), alert(30, "x", "y"), alert(40, "y", "z"), alert(50, "c", "x")]
+    assert [(r["formed_ts"], r["n_accounts"], r["n_edges"]) for r in timeline_rings(edges)] == [(20, 6, 5)]
+
+
+def test_merging_two_pairs_forms_the_group_at_the_merge_transfer():
+    edges = [alert(10, "a", "b"), alert(20, "x", "y"), alert(30, "b", "x")]
+    assert [(r["formed_ts"], r["n_accounts"]) for r in timeline_rings(edges)] == [(30, 4)]
 
 
 @pytest.mark.parametrize("at", [WINDOW["start_ts"] - 1, WINDOW["end_ts"] + 1])

@@ -66,7 +66,9 @@ export function EarlyReplay({ start, end }: { start: number; end: number }) {
     setPlaying(true);
   }
 
-  const rings = timeline ? [...timeline.rings].sort((a, b) => b.first_alert_ts - a.first_alert_ts) : [];
+  const rings = timeline
+    ? [...timeline.rings].sort((a, b) => b.formed_ts - a.formed_ts || a.ring_id - b.ring_id || a.first_alert_ts - b.first_alert_ts)
+    : [];
   return (
     <section className="glow-panel light-coral panel" aria-labelledby="early-replay">
       <h2 id="early-replay">Replay</h2>
@@ -98,16 +100,18 @@ export function EarlyReplay({ start, end }: { start: number; end: number }) {
           <h3>Rings active so far</h3>
           {rings.length ? (
             <>
-              {rings.length > shownRings && <p className="section-note">Showing the {shownRings} most recently alerted of {count(rings.length)} rings.</p>}
+              {rings.length > shownRings && <p className="section-note">Showing the {shownRings} most recently formed of {count(rings.length)} rings.</p>}
               <Table label="Rings active so far">
                 <thead><tr>
-                  <th scope="col">Ring</th><th scope="col" className="numeric">Accounts so far</th>
+                  <th scope="col">Ring</th><th scope="col">Became a ring (UTC)</th>
+                  <th scope="col" className="numeric">Accounts so far</th>
                   <th scope="col" className="numeric">Transfers</th><th scope="col" className="numeric">USD so far</th>
-                  <th scope="col">Matched pattern</th>
+                  <th scope="col">Known pattern (hindsight)</th>
                 </tr></thead>
                 <tbody>{rings.slice(0, shownRings).map((ring) => (
-                  <tr key={ring.ring_id}>
+                  <tr key={`${ring.ring_id}-${ring.first_alert_ts}`}>
                     <th scope="row"><EarlyRingLink id={ring.ring_id} /></th>
+                    <td className="mono">{timestamp(ring.formed_ts)}</td>
                     <td className="numeric">{count(ring.n_accounts)}</td><td className="numeric">{count(ring.n_edges)}</td>
                     <td className="numeric">{usd(ring.usd)}</td>
                     <td>{ring.matched_type ?? <span className="muted">Unmatched</span>}</td>

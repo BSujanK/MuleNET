@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { EarlyWarning } from "../components/early-warning";
+import { timestamp } from "../lib/format";
 import { mockApi, summary } from "./early-fixtures";
 
 afterEach(() => {
@@ -71,6 +72,33 @@ test("loads the replay for the time the slider is moved to", async () => {
   await vi.waitFor(() => expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
     expect.stringContaining(`/api/early/timeline?at=${start}`),
   ]));
+});
+
+test("lists replay rings by the time they became rings, one row per fragment, with the hindsight label", async () => {
+  const base = summary.window.start_ts;
+  const ring = { n_accounts: 3, n_edges: 2, usd: 100, max_prob: 0.9, matched_type: "FAN-IN" };
+  mockApi({
+    ...routes,
+    "GET /api/early/timeline": {
+      body: {
+        ...timeline,
+        rings: [
+          { ...ring, ring_id: 3, first_alert_ts: base, formed_ts: base + 3600, last_ts: base + 3600 },
+          { ...ring, ring_id: 3, first_alert_ts: base + 60, formed_ts: base + 7200, last_ts: base + 7200, matched_type: null },
+          { ...ring, ring_id: 5, first_alert_ts: base + 120, formed_ts: base + 1800, last_ts: base + 1800 },
+        ],
+      },
+    },
+  });
+  render(<EarlyWarning />);
+  const table = await screen.findByRole("table", { name: "Rings active so far" });
+  expect(within(table).getByRole("columnheader", { name: "Became a ring (UTC)" })).toBeTruthy();
+  expect(within(table).getByRole("columnheader", { name: "Known pattern (hindsight)" })).toBeTruthy();
+  const rows = within(table).getAllByRole("row").slice(1);
+  expect(rows.map((row) => within(row).getAllByRole("cell")[0].textContent)).toEqual([
+    timestamp(base + 7200), timestamp(base + 3600), timestamp(base + 1800),
+  ]);
+  expect(rows.map((row) => within(row).getByRole("rowheader").textContent)).toEqual(["Ring 3", "Ring 3", "Ring 5"]);
 });
 
 test("replaces the page with the build instructions when the artifacts are missing", async () => {
