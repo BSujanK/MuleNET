@@ -5,7 +5,8 @@ import { useMemo, useState, type CSSProperties } from "react";
 import { count, decimal, timestamp } from "../lib/format";
 import type { RingEdge, RingNode } from "../lib/types";
 import { CopyButton } from "./copy-button";
-import { edgeRgb, ROLES, roles, TransferGraph } from "./transfer-graph";
+import { RingGraph } from "./ring-graph";
+import { edgeRgb, ROLES, roles } from "./transfer-graph";
 import { Risk, Status } from "./ui";
 
 const tint = (rgb: [number, number, number]) => ({ "--tint": rgb.join(" ") }) as CSSProperties;
@@ -36,14 +37,13 @@ export function RingNetwork({
     <>
       <section className="glow-panel light-iris panel" aria-labelledby="ring-graph">
         <h2 id="ring-graph">Transfer network</h2>
-        <TransferGraph
+        <RingGraph
           nodes={nodes}
           edges={edges}
           label={`Directed transfer graph for ring ${ringId}`}
           summary={summary}
           selected={selected}
           onSelect={setSelected}
-          flow
         />
       </section>
       <section className="glow-panel light-iris panel" aria-labelledby="records">

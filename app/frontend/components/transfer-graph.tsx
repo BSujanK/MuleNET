@@ -1,11 +1,11 @@
 "use client";
 
-import cytoscape, { type Core, type EdgeSingular, type EventObject, type LayoutOptions, type NodeSingular } from "cytoscape";
+import cytoscape, { type Core, type EdgeSingular, type EventObject, type LayoutOptions } from "cytoscape";
 import dagre from "cytoscape-dagre";
 import { useEffect, useRef, useState } from "react";
 import { count, decimal, percent, timestamp } from "../lib/format";
 import type { RingEdge, RingNode } from "../lib/types";
-import { columns, roles, type Role } from "./ring-layout";
+import { roles, type Role } from "./ring-layout";
 import { Status } from "./ui";
 
 cytoscape.use(dagre);
@@ -41,13 +41,13 @@ export const ROLES: Record<Role, { label: string; rgb: Rgb }> = {
   sink: { label: "Receives only", rgb: [61, 214, 163] },
 };
 
-type Pair = { id: string; source: string; target: string; transfers: GraphEdge[]; prob: number | null; known: number };
+export type Pair = { id: string; source: string; target: string; transfers: GraphEdge[]; prob: number | null; known: number };
 
 /**
  * One drawn edge per sender and receiver, so repeated transfers do not fan out into bundles. Transfers from an
  * account to itself are left out of the drawing and counted in the account's tooltip.
  */
-function pairs(edges: GraphEdge[]): Pair[] {
+export function pairs(edges: GraphEdge[]): Pair[] {
   const grouped = new Map<string, Pair>();
   for (const edge of edges) {
     if (edge.source === edge.target) continue;
@@ -64,14 +64,43 @@ function pairs(edges: GraphEdge[]): Pair[] {
   return [...grouped.values()];
 }
 
+/** Tooltip lines for an account: its role, how many shown transfers touch it, bank, risk and label. */
+export function accountLines(node: GraphNode, role: Role, transfers: number, toItself: number, selectable: boolean) {
+  return [
+    `${ROLES[role].label} · ${count(transfers)} shown transfers`,
+    ...(toItself ? [`${count(toItself)} to itself, not drawn`] : []),
+    `Bank ${node.bank}`,
+    node.risk === null ? "Risk unavailable" : `Risk ${percent(node.risk)}`,
+    ...(node.label_touch ? ["Touches known laundering"] : []),
+    ...(selectable ? ["Click to show its transfers"] : []),
+  ];
+}
+
+/** Tooltip title and lines for the transfers between one sender and receiver. */
+export function pairTip(pair: Pair) {
+  const first = pair.transfers[0];
+  const single = pair.transfers.length === 1;
+  const times = pair.transfers.map((edge) => edge.ts);
+  const paid = pair.transfers.every((edge) => edge.amount !== null)
+    ? pair.transfers.reduce((total, edge) => total + (edge.amount ?? 0), 0) : null;
+  return {
+    title: single ? `Transfer ${first.id}` : `${count(pair.transfers.length)} transfers`,
+    lines: [
+      `${pair.source} → ${pair.target}`,
+      single ? `${timestamp(first.ts)} UTC` : `${timestamp(Math.min(...times))} to ${timestamp(Math.max(...times))} UTC`,
+      single ? paidLine(first) : paid === null ? "Paid: no USD rate for some" : `Paid ${decimal(paid)} in total`,
+      pair.prob === null ? "Score unavailable" : `${single ? "Probability" : "Highest probability"} ${percent(pair.prob)}`,
+      ...(pair.transfers.some((edge) => edge.is_laundering !== null)
+        ? [single ? (pair.known ? "Known laundering" : "Legitimate") : `${count(pair.known)} known laundering`]
+        : []),
+    ],
+  };
+}
+
 /** Large graphs read better with a force layout; small ones keep the left-to-right flow. */
 const FLOW_LIMIT = 18;
 const HUBS = 6;
-/** Below this frame width only the three busiest accounts are named, so their labels do not collide. */
-const NARROW = 600;
 const NAMED_NEIGHBOURS = 8;
-/** Largest dot in the column layout, in layout units: it stays inside the layout's 26-unit rows. */
-const ROW_ROOM = 22;
 const PADDING = 36;
 
 function layoutFor(size: number): LayoutOptions {
@@ -106,12 +135,10 @@ function pointOnEdge(points: Point[], t: number): Point {
 }
 
 export function TransferGraph({
-  nodes, edges, label, summary, center, selected = null, onSelect, flow = false,
+  nodes, edges, label, summary, center, selected = null, onSelect,
 }: {
   nodes: GraphNode[]; edges: GraphEdge[]; label: string; summary: string; center?: string;
   selected?: string | null; onSelect?: (id: string | null) => void;
-  /** Lay the accounts out as money flow: senders, then accounts passing money on, then receivers. */
-  flow?: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
@@ -143,30 +170,19 @@ export function TransferGraph({
         degree.set(edge.source, (degree.get(edge.source) ?? 0) + 1);
         if (edge.target !== edge.source) degree.set(edge.target, (degree.get(edge.target) ?? 0) + 1);
       }
-      const hubs = new Set([...nodes].sort((a, b) => (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0)).slice(0, nodes.length <= FLOW_LIMIT ? nodes.length : element.clientWidth < NARROW ? 3 : HUBS).map((node) => node.id));
+      const hubs = new Set([...nodes].sort((a, b) => (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0)).slice(0, nodes.length <= FLOW_LIMIT ? nodes.length : HUBS).map((node) => node.id));
       if (center) hubs.add(center);
       const most = Math.max(1, ...degree.values());
       const radius = Math.max(120, nodes.length * 9);
-      const placed = flow ? columns(nodes.map((node) => node.id), drawn, element.clientWidth / element.clientHeight) : null;
-      const loopOf = new Map<string, string>();
-      placed?.loops.forEach((group, index) => group.forEach((id) => loopOf.set(id, `loop-${index}`)));
-      // Many crossing lines read as a mass; quieter lines let the lit ones and the layout show through.
-      const [base, gain] = drawn.length > 60 ? [0.22, 0.5] : [0.45, 0.5];
 
-      /**
-       * Sizes are scaled by k so that, once the graph is fitted, nodes, lines and labels keep their screen size. In the
-       * column layout the largest dot is held inside its row so neighbours never touch.
-       */
-      const sheet = (k: number): cytoscape.StylesheetJson => {
-      const largest = flow ? Math.min(30 * k, ROW_ROOM) : 30 * k;
-      const smallest = Math.min(10 * k, largest / 2);
-      return [
+      /** Sizes are scaled by k so that, once the graph is fitted, nodes, lines and labels keep their screen size. */
+      const sheet = (k: number): cytoscape.StylesheetJson => [
       {
         selector: "node",
         style: {
-          width: `mapData(size, 0, ${most}, ${smallest}, ${largest})`, height: `mapData(size, 0, ${most}, ${smallest}, ${largest})`,
+          width: `mapData(size, 0, ${most}, ${10 * k}, ${30 * k})`, height: `mapData(size, 0, ${most}, ${10 * k}, ${30 * k})`,
           "background-color": "data(color)",
-          "border-width": smallest / 5, "border-color": "#0b0d12", "min-zoomed-font-size": 7,
+          "border-width": 2 * k, "border-color": "#0b0d12",
           label: "", "font-family": `${getComputedStyle(element).getPropertyValue("--font-mono")}, monospace`,
           "font-size": 10 * k, color: "#e9e7f0",
           "text-valign": "bottom", "text-margin-y": 5 * k,
@@ -176,15 +192,6 @@ export function TransferGraph({
         },
       },
       { selector: "node.hub, node.named", style: { label: "data(label)" } },
-      {
-        selector: "node[side]",
-        style: {
-          "text-valign": (node: NodeSingular) => (node.data("side") === "top" ? "top" : node.data("side") === "bottom" ? "bottom" : "center"),
-          "text-halign": (node: NodeSingular) => (node.data("side") === "left" ? "left" : node.data("side") === "right" ? "right" : "center"),
-          "text-margin-y": (node: NodeSingular) => (node.data("side") === "top" ? -5 * k : node.data("side") === "bottom" ? 5 * k : 0),
-          "text-margin-x": (node: NodeSingular) => (node.data("side") === "left" ? -5 * k : node.data("side") === "right" ? 5 * k : 0),
-        },
-      },
       { selector: "node.center", style: { "border-color": "#fbfaf8", "border-width": 2.5 * k } },
       {
         selector: "node.focus",
@@ -204,53 +211,23 @@ export function TransferGraph({
       },
       { selector: "edge.lit", style: { "line-opacity": 1, "z-index": 10 } },
       { selector: ".faded", style: { opacity: 0.1 } },
-      {
-        selector: "node.frame",
-        style: {
-          events: "no", label: "data(label)", width: 1, height: 1, "background-opacity": 0, "border-width": 0,
-          "font-family": `${getComputedStyle(element).getPropertyValue("--font-sans")}, sans-serif`,
-          "font-size": 11 * k, "font-weight": 600, color: "#a9a6b8", "text-background-opacity": 0,
-        },
-      },
-      { selector: "node.heading", style: { "text-valign": "center", "text-margin-y": 0, "font-size": 12 * k, color: "#d9d6e4" } },
-      {
-        selector: "node.loop",
-        style: {
-          shape: "round-rectangle", "background-color": "#ffffff", "background-opacity": 0.035,
-          "border-width": 1 * k, "border-color": "#ffffff", "border-opacity": 0.13,
-          padding: `${10 * k}px`,
-        },
-      },
       ];
-      };
 
       graph = cytoscape({
         container: element,
         elements: [
-          ...(placed?.loops ?? []).map((group, index) => ({
-            data: { id: `loop-${index}`, label: "", size: 0, color: "#ffffff" },
-            classes: "frame loop",
-          })),
-          ...(placed?.bands ?? []).map((band, index) => ({
-            data: { id: `band-${index}`, label: `${band.label} · ${count(band.count)}`, size: 0, color: "#ffffff" },
-            position: band.at,
-            classes: "frame heading",
-          })),
           ...nodes.map((node, index) => {
             const angle = (2 * Math.PI * index) / nodes.length;
             return {
-              data: {
-                id: node.id, label: node.id, size: degree.get(node.id) ?? 0, color: hex(ROLES[role.get(node.id)!].rgb), record: node,
-                parent: loopOf.get(node.id), side: placed?.sides.get(node.id),
-              },
-              position: placed?.positions.get(node.id) ?? { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius },
-              classes: [node.id === center ? "center" : "", hubs.has(node.id) && !placed?.crowded.has(node.id) ? "hub" : ""].join(" ").trim(),
+              data: { id: node.id, label: node.id, size: degree.get(node.id) ?? 0, color: hex(ROLES[role.get(node.id)!].rgb), record: node },
+              position: { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius },
+              classes: [node.id === center ? "center" : "", hubs.has(node.id) ? "hub" : ""].join(" ").trim(),
             };
           }),
           ...drawn.map((pair) => ({
             data: {
               id: pair.id, source: pair.source, target: pair.target, record: pair,
-              count: pair.transfers.length, color: hex(edgeRgb(pair.prob)), alpha: base + gain * (pair.prob ?? 0),
+              count: pair.transfers.length, color: hex(edgeRgb(pair.prob)), alpha: 0.45 + 0.5 * (pair.prob ?? 0),
             },
           })),
         ],
@@ -265,7 +242,7 @@ export function TransferGraph({
       core.current = cy;
 
       const arrange = () => {
-        if (!flow && nodes.length > FLOW_LIMIT) {
+        if (nodes.length > FLOW_LIMIT) {
           // When the force layout comes out in the other orientation from the frame, turn it on its side, which keeps every
           // distance, then stretch what is left toward the frame's shape so it uses the width.
           const tall = cy.nodes().boundingBox({ includeLabels: false });
@@ -337,7 +314,7 @@ export function TransferGraph({
           const node = cy.getElementById(id);
           if (node.empty()) return;
           const hood = node.closedNeighborhood();
-          cy.elements().not(hood).not(".frame").addClass("faded");
+          cy.elements().not(hood).addClass("faded");
           // Name the neighbours only while their labels can sit apart; a busy account names just itself.
           (hood.nodes().length <= NAMED_NEIGHBOURS + 1 ? hood.nodes() : node).addClass("named");
           node.addClass("focus");
@@ -357,7 +334,7 @@ export function TransferGraph({
           applyFocus();
           return;
         }
-        const sizes = cy.nodes().not(".frame").map((node) => ({ node, size: node.width() }));
+        const sizes = cy.nodes().map((node) => ({ node, size: node.width() }));
         const start = performance.now();
         const reveal = (time: number) => {
           const progress = 1 - (1 - Math.min(1, Math.max(0, time - start) / 420)) ** 3;
@@ -375,7 +352,7 @@ export function TransferGraph({
 
       // Stretch, fit and size only once the layout has placed the nodes; until then nothing is shown.
       element.style.visibility = "hidden";
-      const layout = cy.layout(flow ? { name: "preset" } : layoutFor(nodes.length));
+      const layout = cy.layout(layoutFor(nodes.length));
       layout.one("layoutstop", () => {
         if (cy.destroyed()) return;
         arrange();
@@ -399,34 +376,10 @@ export function TransferGraph({
           }
           setTooltip({
             title: node.id, left, top,
-            lines: [
-              `${ROLES[role.get(node.id)!].label} · ${count(degree.get(node.id) ?? 0)} shown transfers`,
-              ...(own.get(node.id) ? [`${count(own.get(node.id)!)} to itself, not drawn`] : []),
-              `Bank ${node.bank}`,
-              node.risk === null ? "Risk unavailable" : `Risk ${percent(node.risk)}`,
-              ...(node.label_touch ? ["Touches known laundering"] : []),
-              ...(select.current ? ["Click to show its transfers"] : []),
-            ],
+            lines: accountLines(node, role.get(node.id)!, degree.get(node.id) ?? 0, own.get(node.id) ?? 0, !!select.current),
           });
         } else {
-          const pair: Pair = target.data("record");
-          const first = pair.transfers[0];
-          const single = pair.transfers.length === 1;
-          const times = pair.transfers.map((edge) => edge.ts);
-          const paid = pair.transfers.every((edge) => edge.amount !== null)
-            ? pair.transfers.reduce((total, edge) => total + (edge.amount ?? 0), 0) : null;
-          setTooltip({
-            title: single ? `Transfer ${first.id}` : `${count(pair.transfers.length)} transfers`, left, top,
-            lines: [
-              `${pair.source} → ${pair.target}`,
-              single ? `${timestamp(first.ts)} UTC` : `${timestamp(Math.min(...times))} to ${timestamp(Math.max(...times))} UTC`,
-              single ? paidLine(first) : paid === null ? "Paid: no USD rate for some" : `Paid ${decimal(paid)} in total`,
-              pair.prob === null ? "Score unavailable" : `${single ? "Probability" : "Highest probability"} ${percent(pair.prob)}`,
-              ...(pair.transfers.some((edge) => edge.is_laundering !== null)
-                ? [single ? (pair.known ? "Known laundering" : "Legitimate") : `${count(pair.known)} known laundering`]
-                : []),
-            ],
-          });
+          setTooltip({ ...pairTip(target.data("record")), left, top });
         }
       });
       cy.on("mouseout", "node, edge", (event: EventObject) => {
@@ -468,7 +421,7 @@ export function TransferGraph({
       core.current = null;
       refocus.current = () => {};
     };
-  }, [nodes, edges, center, flow]);
+  }, [nodes, edges, center]);
 
   useEffect(() => {
     focus.current.selected = selected;
@@ -507,7 +460,6 @@ export function TransferGraph({
                 <span key={key}><i className="legend-role" style={{ background: hex(ROLES[key].rgb) }} aria-hidden="true" /> {ROLES[key].label}</span>
               ))}
               <span><i className="legend-score" aria-hidden="true" /> Highest probability, amber to coral</span>
-              {flow && <span><i className="legend-loop" aria-hidden="true" /> Box: money goes round these accounts</span>}
               <span className="muted">Size: transfers made · Line width: transfers between the pair</span>
             </div>
             <div className="button-group" role="group" aria-label="Graph zoom">

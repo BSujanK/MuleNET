@@ -678,6 +678,53 @@ textarea {
 .legend-loop { width: 16px; height: 11px; border: 1px solid rgb(255 255 255 / 22%); border-radius: 4px; background: rgb(255 255 255 / 5%); }
 .legend-role { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 2px #0b0d12, 0 0 0 3px rgb(255 255 255 / 14%); }
 
+/* Ring graph: glass accounts on a dotted, green-lit canvas, wired with glowing cables. */
+.ring-frame {
+  border-color: rgb(150 255 210 / 11%);
+  background: radial-gradient(90% 70% at 50% 0%, rgb(61 214 163 / 8%), transparent 62%), #060a09;
+}
+.ring-graph { display: block; width: 100%; height: clamp(360px, 58vh, 620px); }
+.ring-ground { cursor: grab; touch-action: pan-y; }
+.ring-ground:active { cursor: grabbing; }
+.ring-dot { fill: rgb(150 255 210 / 10%); }
+.ring-loop { fill: rgb(200 255 230 / 3%); stroke: rgb(170 255 215 / 15%); stroke-width: 1; vector-effect: non-scaling-stroke; transition: opacity 160ms; }
+.ring-graph .faded { opacity: 0.12; }
+.ring-glow path { fill: none; stroke-linecap: round; transition: opacity 160ms; }
+.ring-cables > g { transition: opacity 160ms; }
+.ring-cable { fill: none; stroke-linecap: round; }
+.ring-hit { fill: none; stroke: transparent; stroke-width: 10; pointer-events: stroke; cursor: help; }
+.ring-node { cursor: pointer; transition: opacity 160ms; }
+.ring-glass { stroke-width: 1.2; stroke-opacity: 0.9; }
+.ring-halo { opacity: 0; transition: opacity 200ms; }
+.ring-node.focus .ring-halo { opacity: 0.22; }
+.ring-flood { opacity: 0; transition: opacity 320ms ease-out; }
+.ring-flood.on { opacity: 0.92; }
+.ring-shine { fill: #ffffff; opacity: 0.35; pointer-events: none; }
+.ring-flash { fill: none; stroke-width: 2; opacity: 0; pointer-events: none; transform-box: fill-box; transform-origin: center; }
+.ring-pulse { fill: none; stroke: #b5ffdc; stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 5 95; stroke-dashoffset: 100; opacity: 0; }
+.ring-pulse.halo { stroke: #3dd6a3; stroke-width: 7; }
+.ring-labels { pointer-events: none; }
+.ring-scaled { transform: scale(var(--inv, 1)); }
+.ring-chip { fill: rgb(6 10 9 / 88%); stroke: rgb(170 255 215 / 16%); stroke-width: 1; }
+.ring-chip.strong { stroke: rgb(170 255 215 / 55%); }
+.ring-labels text { font: 500 11px var(--font-mono), monospace; fill: #e4f3ec; }
+.ring-labels .ring-heading { font: 600 12px var(--font-sans), sans-serif; fill: #cde9dc; }
+.ring-labels .ring-count { font-family: var(--font-mono), monospace; fill: #7fd9b0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .ring-cable { stroke-dasharray: 100; animation: cable-draw 900ms cubic-bezier(0.2, 0.7, 0.2, 1) var(--delay) both; }
+  .ring-arrow { animation: ring-fade 300ms ease-out calc(var(--delay) + 650ms) both; }
+  .ring-body { transform-box: fill-box; transform-origin: center; animation: node-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) var(--delay) both; }
+  .ring-flash { animation: ring-flash 700ms ease-out both; }
+  .ring-pulse { opacity: 1; animation: ring-pulse 1.8s linear var(--delay) infinite; }
+  .ring-pulse.halo { opacity: 0.8; }
+}
+@keyframes cable-draw { from { stroke-dashoffset: 100; } }
+@keyframes ring-fade { from { opacity: 0; } }
+@keyframes node-in { from { opacity: 0; transform: scale(0.4); } }
+@keyframes ring-flash { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(2.8); } }
+@keyframes ring-pulse { to { stroke-dashoffset: 0; } }
+
 .bipartite { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--gutter); margin-top: 12px; }
 .record-column { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; }
 .record-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; padding: 0 4px 10px; font-size: 12px; }

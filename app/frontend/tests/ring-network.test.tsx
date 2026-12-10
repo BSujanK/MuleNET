@@ -4,9 +4,8 @@ import { afterEach, expect, test, vi } from "vitest";
 import { RingNetwork } from "../components/ring-network";
 import type { RingEdge, RingNode } from "../lib/types";
 
-vi.mock("../components/transfer-graph", async (importActual) => ({
-  ...(await importActual<typeof import("../components/transfer-graph")>()),
-  TransferGraph: ({ nodes, onSelect }: { nodes: RingNode[]; onSelect?: (id: string | null) => void }) => (
+vi.mock("../components/ring-graph", () => ({
+  RingGraph: ({ nodes, onSelect }: { nodes: RingNode[]; onSelect?: (id: string | null) => void }) => (
     <div>{nodes.map((node) => <button key={node.id} type="button" onClick={() => onSelect?.(node.id)}>node {node.id}</button>)}</div>
   ),
 }));
