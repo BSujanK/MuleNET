@@ -1,5 +1,16 @@
 # One Kaggle Day Replicates IBM's Cheaper Half
 
+Status: research done before the build, 7 Dec 2026, kept as written. Where the build departs from it,
+[design.md](design.md) and [early-warning.md](early-warning.md) decide:
+
+- The GNN ladder (GIN, GIN+Ports, Multi-GIN) was not run. The build trained MEGA-PNA (4 seeds) and Multi-PNA+EU
+  (2 seeds) instead (`ml/kaggle/train.py`, `ml/megagnn/configs/mulenet/`).
+- Checkpoints are written every 4 epochs as `ckpt/<epoch>.ckpt` (`ckpt_period: 4`), not as one renamed `ckpt.pt`.
+- The Overview leads with ring-recall Recipe A and shows Recipe B beside it (design.md §8).
+- Account risk is the maximum score of an account's transfers; no separate account model was trained.
+- The ablation without the payment format was run for the early-warning model only (results.md), with one LightGBM
+  model and no XGBoost.
+
 A one-day prototype by one person can replicate the cheap half of IBM's AMLworld work on HI-Small, and cannot replicate the expensive half. The reachable part is transaction-level laundering detection: gradient-boosted trees on graph features (published **62.86 / 63.23** minority-class F1 for LightGBM / XGBoost with GFP), plain GIN (**28.70**), GIN with port numbering (**54.85**), and one single-seed Multi-GIN run with reduced neighbour sampling (published **57.15 ± 4.99**, independent re-runs 47-63). The expensive half is the best GNN (Multi-PNA+EU, 68.16), five-seed statistics, hyperparameter search (IBM estimates about 1,000 V100 GPU hours), and the Medium/Large and LI datasets. Detecting mule networks is an extension, not a replication: no IBM paper defines a mule or evaluates at account or ring level, so that stage is a derived design with no reference number. Three of the coordinator's open points resolve as follows. snapml is not installable on Kaggle as is, because PyPI lists wheels for Python 3.9-3.12 and the image runs 3.13 (this is metadata only, never tested), so the fallback is a Python 3.12 side environment or hand-built features. The two training-time figures (22.7k s on a V100 versus 1,876 s on an RTX 3090) cannot be reconciled from the notes, so the only safe T4 budget comes from a one-hour calibration run. And three data traps (laundering count, post-window tail, payment-format leakage) need explicit handling or the F1 numbers will not mean what they appear to mean.
 
 ## What to build, in what order, and where it runs

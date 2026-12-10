@@ -99,8 +99,8 @@ raised in the minute of their first transfer; the next column is the median wait
   context-rule alerts fall on 9 and 10 Sep, while "all" divides by the full window.
 
 **Where the early alerts come from.** All 86 patterns open with an ACH transfer. ACH transfers are 0.58%, 0.76% and
-0.70% laundering in the train, validation and test days, against 0.04% or less for every other payment format, and the
-payment format carries 30% of the model's gain. The ablations below rebuild the model without the payment format
+0.70% laundering in the train days, the validation days and the test days before the tail (1.24% with the tail),
+against 0.04% or less for every other payment format, and the payment format carries 30% of the model's gain. The ablations below rebuild the model without the payment format
 (`--drop pay_format,pay_cur`) and with same-minute transfers visible (`--same-minute`). Patterns columns are the
 context rule with hourly alerts.
 
@@ -121,9 +121,9 @@ context rule with hourly alerts.
 **Rings.** Alerted transfers form 175 connected rings of at least three non-hub accounts. 117 share at least one
 transfer with a known pattern, and 62 overlap one by half or more (edge Jaccard).
 
-**Watchlist.** For each ring, the unalerted accounts ranked highest by personalized PageRank from the ring. 6.5% of
-watchlist accounts are laundering accounts, below the 9.3% of a ring's direct unalerted neighbours, so on this data
-the ranking does not beat the plain neighbour list.
+**Watchlist.** For each ring, the ten unalerted accounts with the highest personalized PageRank from the ring, divided
+by each account's number of transfers. 6.5% of watchlist accounts belong to a known laundering pattern, below the 9.3%
+of a ring's direct unalerted neighbours, so on this data the ranking does not beat the plain neighbour list.
 
 ## Success criteria
 

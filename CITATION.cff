@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use MuleNet, please cite it as below, and cite the IBM papers whose models and data it uses."
+title: "MuleNet: graph neural networks and early warning for money-laundering rings on AMLworld"
+type: software
+authors:
+  - given-names: "B Sujan"
+    family-names: "Kumar"
+  - given-names: "Apeksha Sanjay"
+    family-names: "Hudali"
+repository-code: "https://github.com/BSujanK/MuleNET"
+license: MIT
+keywords:
+  - anti-money laundering
+  - graph neural networks
+  - fraud detection
+  - AMLworld
+  - early warning
