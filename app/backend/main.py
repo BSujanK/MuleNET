@@ -174,6 +174,8 @@ def create_service() -> FastAPI:
             length = request.headers.get("content-length")
             if length is None:
                 return error_response(411, "length_required", "A POST request must send a Content-Length header.")
+            if not length.isdecimal():
+                return error_response(400, "bad_request", "Content-Length must be a whole number of bytes.")
             if int(length) > MAX_BODY_BYTES:
                 return error_response(413, "payload_too_large",
                                       f"The request body must not exceed {MAX_BODY_BYTES} bytes.")

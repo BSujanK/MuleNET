@@ -693,6 +693,14 @@ def test_a_post_without_content_length_is_a_411(client):
     assert response.json()["error"]["code"] == "length_required"
 
 
+@pytest.mark.parametrize("length", ["abc", "-1", "1e3"])
+def test_a_malformed_content_length_is_a_400(client, length):
+    response = client.post("/api/cases/0/events", content=b"{}",
+                           headers={"Content-Type": "application/json", "Content-Length": length})
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "bad_request"
+
+
 def check_only_the_case_routes_are_unavailable(client):
     event = {"analyst": "a", "action": "note", "note": "x"}
     for response in (
