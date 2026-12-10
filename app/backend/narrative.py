@@ -28,9 +28,10 @@ def draft_narrative(*, ring: dict, accounts: list[dict], reasons: list[dict],
     if reasons:
         paragraphs.append("The alerts were driven mainly by: " + "; ".join(r["label"] for r in reasons) + ".")
     if matched_pattern is not None:
+        overlap = matched_pattern["overlap"]
         paragraphs.append(
-            f"The group overlaps known {matched_pattern['type']} pattern {matched_pattern['id']} "
-            f"(overlap {matched_pattern['overlap']:.0%})."
+            f"The group overlaps known {matched_pattern['type']} pattern {matched_pattern['id']}"
+            + ("." if overlap is None else f" (overlap {overlap:.0%}).")
         )
     else:
         paragraphs.append("The group does not match a known laundering pattern.")

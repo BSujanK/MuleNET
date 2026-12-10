@@ -1,6 +1,7 @@
 from collections import defaultdict
 import json
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 from threading import Thread
@@ -10,8 +11,9 @@ import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
 
-from app.backend.cases import CaseStore
-from app.backend.main import app
+from app.backend.cases import CaseStore, CaseStoreError, ring_key
+from app.backend.main import app, create_service
+from app.backend.models import MatchedPattern
 from app.backend.narrative import draft_narrative
 from app.backend.store import Store
 from ml.early.contract import EARLY_FILES, validate_early
@@ -352,7 +354,7 @@ def test_case_event_accepts_the_length_limits(client):
 def test_case_events_append_in_order_and_fold_into_the_case_state(client):
     steps = [
         {"analyst": "mira", "action": "assign", "note": "omar"},
-        {"analyst": "omar", "action": "status", "status": "investigating", "note": "pulling statements"},
+        {"analyst": "omar", "action": "status", "status": "investigating"},
         {"analyst": "omar", "action": "feedback", "label": "false_positive"},
         {"analyst": "omar", "action": "note", "note": "same payer every week"},
         {"analyst": "mira", "action": "status", "status": "closed_false_positive"},
@@ -532,13 +534,13 @@ def test_usd_equivalent_uses_median_ratio_of_transfers_received_in_dollars(tmp_p
 
 def test_case_events_cannot_be_updated_or_deleted(tmp_path):
     store = CaseStore(tmp_path / "cases.sqlite")
-    store.append(1, analyst="a", action="note", status=None, label=None, note="first")
+    store.append(1, "k1", analyst="a", action="note", status=None, label=None, note="first")
     with sqlite3.connect(store.path) as connection:
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):
             connection.execute("UPDATE case_events SET note = 'changed'")
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):
             connection.execute("DELETE FROM case_events")
-    assert [e["note"] for e in store.case(1)["events"]] == ["first"]
+    assert [e["note"] for e in store.case(1, "k1")["events"]] == ["first"]
 
 
 def test_concurrent_appends_are_all_kept_with_distinct_ids(tmp_path):
@@ -548,7 +550,7 @@ def test_concurrent_appends_are_all_kept_with_distinct_ids(tmp_path):
     def worker(name):
         try:
             for n in range(10):
-                store.append(7, analyst=name, action="note", status=None, label=None, note=str(n))
+                store.append(7, "k7", analyst=name, action="note", status=None, label=None, note=str(n))
         except Exception as exc:
             failures.append(exc)
 
@@ -557,11 +559,175 @@ def test_concurrent_appends_are_all_kept_with_distinct_ids(tmp_path):
         thread.start()
     for thread in threads:
         thread.join()
-    events = store.case(7)["events"]
+    events = store.case(7, "k7")["events"]
     assert not failures
     assert len(events) == 80 and len({e["id"] for e in events}) == 80
     for i in range(8):
         assert [e["note"] for e in events if e["analyst"] == f"analyst{i}"] == [str(n) for n in range(10)]
+
+
+def test_ring_key_is_the_sorted_edge_hash():
+    assert ring_key([3, 1, 2]) == ring_key([1, 2, 3])
+    assert ring_key([1, 2, 3]) != ring_key([1, 2])
+    assert re.fullmatch(r"[0-9a-f]{16}", ring_key([1, 2, 3]))
+
+
+def test_case_history_stays_with_the_ring_edges_when_ring_ids_are_renumbered(tmp_path, monkeypatch):
+    rebuilt = tmp_path / "rebuilt"
+    shutil.copytree(FIXTURES, rebuilt)
+    edges = pq.read_table(rebuilt / "early_ring_edges.parquet")
+    swapped = [1 if ring == 0 else 0 if ring == 1 else ring for ring in edges["ring_id"].to_pylist()]
+    pq.write_table(edges.set_column(0, "ring_id", pa.array(swapped, type=pa.int32())),
+                   rebuilt / "early_ring_edges.parquet")
+    event = {"analyst": "a", "action": "status", "status": "escalated"}
+    monkeypatch.setenv("MULENET_ARTIFACTS", str(FIXTURES))
+    with TestClient(app) as before:
+        assert before.post("/api/cases/0/events", json=event).status_code == 201
+    monkeypatch.setenv("MULENET_ARTIFACTS", str(rebuilt))
+    with TestClient(app) as after:
+        assert after.get("/api/cases/0").json()["events"] == []
+        assert [e["status"] for e in after.get("/api/cases/1").json()["events"]] == ["escalated"]
+        listed = {r["ring_id"]: r["status"] for r in after.get("/api/early/rings").json()["items"]}
+    assert listed[0] == "new" and listed[1] == "escalated"
+
+
+def old_case_database(path):
+    with sqlite3.connect(path) as connection:
+        connection.execute("CREATE TABLE case_events (id INTEGER PRIMARY KEY, ring_id INTEGER NOT NULL)")
+    return path
+
+
+def test_a_case_database_without_ring_key_is_refused(tmp_path):
+    with pytest.raises(CaseStoreError, match="ring_key"):
+        CaseStore(old_case_database(tmp_path / "old.sqlite"))
+
+
+@pytest.mark.parametrize("action,extra", [
+    ("status", {"label": "confirmed"}), ("status", {"note": "x"}),
+    ("feedback", {"status": "escalated"}), ("feedback", {"note": "x"}),
+    ("note", {"status": "escalated"}), ("note", {"label": "confirmed"}),
+    ("assign", {"status": "escalated"}), ("assign", {"label": "confirmed"}),
+])
+def test_an_event_may_carry_only_the_field_of_its_action(client, action, extra):
+    own = {"status": {"status": "investigating"}, "feedback": {"label": "false_positive"},
+           "note": {"note": "n"}, "assign": {"note": "n"}}[action]
+    response = client.post("/api/cases/0/events", json={"analyst": "a", "action": action, **own, **extra})
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "bad_request"
+    assert client.get("/api/cases/0").json()["events"] == []
+
+
+@pytest.mark.parametrize("field", ["analyst", "note"])
+def test_control_characters_are_a_400_not_a_500(client, field):
+    body = {"analyst": "a", "action": "note", "note": "x", field: "\u0000x"}
+    response = client.post("/api/cases/0/events", json=body)
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "bad_request"
+    assert client.get("/api/cases/0").json()["events"] == []
+
+
+def test_a_note_may_keep_newlines_and_tabs(client):
+    response = client.post("/api/cases/0/events", json={"analyst": "a", "action": "note", "note": "a\nb\tc"})
+    assert response.status_code == 201
+    assert response.json()["events"][0]["note"] == "a\nb\tc"
+
+
+@pytest.mark.parametrize("field", ["analyst", "note"])
+def test_blank_after_stripping_is_a_400(client, field):
+    body = {"analyst": "a", "action": "note", "note": "x", field: "   "}
+    assert client.post("/api/cases/0/events", json=body).status_code == 400
+    assert client.get("/api/cases/0").json()["events"] == []
+
+
+def test_analyst_and_note_are_stored_stripped(client):
+    body = {"analyst": "  mira ", "action": "note", "note": "\n checked \t"}
+    event = client.post("/api/cases/0/events", json=body).json()["events"][0]
+    assert (event["analyst"], event["note"]) == ("mira", "checked")
+
+
+def test_a_host_header_outside_the_allow_list_is_a_400(client):
+    assert client.get("/api/health").status_code == 200
+    assert client.get("/api/health", headers={"Host": "attacker.example"}).status_code == 400
+
+
+def ping_client(base_url):
+    service = create_service()
+    service.add_api_route("/ping", lambda: "pong")
+    return TestClient(service, base_url=base_url)
+
+
+def test_allowed_hosts_come_from_the_environment(monkeypatch):
+    monkeypatch.setenv("MULENET_ALLOWED_HOSTS", "mulenet.test, other.test")
+    client = ping_client("http://mulenet.test:8000")
+    assert client.get("/ping").status_code == 200
+    assert client.get("/ping", headers={"Host": "other.test"}).status_code == 200
+    assert client.get("/ping", headers={"Host": "127.0.0.1"}).status_code == 400
+
+
+def test_allowed_hosts_default_to_loopback(monkeypatch):
+    monkeypatch.delenv("MULENET_ALLOWED_HOSTS")
+    client = ping_client("http://127.0.0.1:8000")
+    assert client.get("/ping").status_code == 200
+    assert client.get("/ping", headers={"Host": "localhost:8000"}).status_code == 200
+    assert client.get("/ping", headers={"Host": "testserver"}).status_code == 400
+
+
+def test_a_post_body_over_16_kib_is_a_413_before_parsing(client):
+    response = client.post("/api/cases/0/events", content=b"x" * 20 * 1024,
+                           headers={"Content-Type": "application/json"})
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "payload_too_large"
+
+
+def test_a_post_body_of_exactly_16_kib_reaches_validation(client):
+    response = client.post("/api/cases/0/events", content=b"x" * 16 * 1024,
+                           headers={"Content-Type": "application/json"})
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "bad_request"
+
+
+def test_a_post_without_content_length_is_a_411(client):
+    response = client.post("/api/cases/0/events", content=iter([b"{}"]),
+                           headers={"Content-Type": "application/json"})
+    assert response.status_code == 411
+    assert response.json()["error"]["code"] == "length_required"
+
+
+def check_only_the_case_routes_are_unavailable(client):
+    event = {"analyst": "a", "action": "note", "note": "x"}
+    for response in (
+        client.get("/api/cases/0"), client.post("/api/cases/0/events", json=event),
+        client.get("/api/early/rings"), client.get("/api/early/rings/0"),
+    ):
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "cases_unavailable"
+    for path in ("/api/health", "/api/rings/0", "/api/early/summary", "/api/early/patterns", "/api/early/timeline"):
+        assert client.get(path).status_code == 200
+
+
+def test_a_case_store_that_cannot_be_created_leaves_the_other_routes_serving(tmp_path, monkeypatch):
+    blocker = tmp_path / "blocker"
+    blocker.write_text("not a directory")
+    monkeypatch.setenv("MULENET_CASES", str(blocker / "cases.sqlite"))
+    monkeypatch.setenv("MULENET_ARTIFACTS", str(FIXTURES))
+    with TestClient(app, raise_server_exceptions=False) as client:
+        check_only_the_case_routes_are_unavailable(client)
+
+
+def test_a_case_database_without_ring_key_leaves_the_other_routes_serving(tmp_path, monkeypatch):
+    monkeypatch.setenv("MULENET_CASES", str(old_case_database(tmp_path / "old.sqlite")))
+    monkeypatch.setenv("MULENET_ARTIFACTS", str(FIXTURES))
+    with TestClient(app, raise_server_exceptions=False) as client:
+        check_only_the_case_routes_are_unavailable(client)
+
+
+def test_a_matched_pattern_without_overlap_is_narrated_and_valid():
+    ring = {"ring_id": 3, "n_accounts": 2, "n_edges": 1, "first_alert_ts": 1662681781,
+            "last_ts": 1662685381, "usd": 10.0}
+    matched = {"id": 4, "type": "FAN-IN", "overlap": None}
+    text = draft_narrative(ring=ring, accounts=[], reasons=[], matched_pattern=matched, unrated_transfers=0)
+    assert "The group overlaps known FAN-IN pattern 4.\n" in text
+    assert MatchedPattern.model_validate(matched).overlap is None
 
 
 def test_narrative_lists_at_most_ten_accounts_and_says_when_nothing_matches():

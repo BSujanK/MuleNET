@@ -1,14 +1,18 @@
 """Response models for the read-only analyst API."""
 
-from typing import Literal
+from typing import Annotated, Literal, Self
+import unicodedata
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import (
+    BaseModel, ConfigDict, Field, StringConstraints, ValidationInfo, field_validator, model_validator,
+)
 
 from ml.early.contract import CASE_ACTIONS, CASE_LABELS, CASE_STATUSES
 
 CaseStatus = Literal[*CASE_STATUSES]
 CaseLabel = Literal[*CASE_LABELS]
 CaseAction = Literal[*CASE_ACTIONS]
+ACTION_FIELD = {"status": "status", "feedback": "label", "note": "note", "assign": "note"}
 
 
 class Health(BaseModel):
@@ -320,7 +324,7 @@ class WatchlistAccount(BaseModel):
 class MatchedPattern(BaseModel):
     id: int
     type: str
-    overlap: float
+    overlap: float | None
 
 
 class CaseEvent(BaseModel):
@@ -344,11 +348,30 @@ class Case(BaseModel):
 class CaseEventIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    analyst: str = Field(min_length=1, max_length=64)
+    analyst: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
     action: CaseAction
     status: CaseStatus | None = None
     label: CaseLabel | None = None
-    note: str | None = Field(default=None, max_length=2000)
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)] | None = None
+
+    @field_validator("analyst", "note")
+    @classmethod
+    def reject_control_characters(cls, value: str | None, info: ValidationInfo) -> str | None:
+        allowed = "\n\t" if info.field_name == "note" else ""
+        if value is not None and any(unicodedata.category(c) == "Cc" and c not in allowed for c in value):
+            raise ValueError("must not contain control characters")
+        return value
+
+    @model_validator(mode="after")
+    def carry_only_the_field_of_the_action(self) -> Self:
+        field = ACTION_FIELD[self.action]
+        for name in ("status", "label", "note"):
+            present = getattr(self, name) is not None
+            if present and name != field:
+                raise ValueError(f"{name} is not allowed for a {self.action} action")
+            if not present and name == field:
+                raise ValueError(f"{name} is required for a {self.action} action")
+        return self
 
 
 class EarlyRingDetail(BaseModel):

@@ -1,12 +1,13 @@
 """FastAPI entry point for the MuleNet analyst dashboard."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 import json
 import logging
 from pathlib import Path
 import os
+import sqlite3
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
@@ -14,13 +15,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from ml.early.contract import (
     CADENCES, CASE_STATUSES, CRITERIA, EARLY_SCORERS, SUBSETS, has_early, validate_early,
 )
 from ml.post.contract import validate_artifacts
 
-from .cases import CaseStore
+from .cases import CaseStore, CaseStoreError, ring_key
 from .models import (
     Account, AccountDetail, Case, CaseEventIn, Earliness, EarlyRing, EarlyRingDetail, EarlyTimeline,
     ErrorResponse, Health, Metrics, OverviewPatterns, OverviewSeries, Page, ProbabilityBin, Ring,
@@ -33,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ARTIFACTS = ROOT / "artifacts" / "fixtures"
 DEFAULT_CASES = ROOT / ".mulenet" / "cases.sqlite"
 NODE_CAP = 300
+MAX_BODY_BYTES = 16 * 1024
 INT64_MIN = -(2**63)
 INT64_MAX = 2**63 - 1
 logger = logging.getLogger(__name__)
@@ -51,17 +54,31 @@ Timestamp = Annotated[int | None, Query(ge=INT64_MIN, le=INT64_MAX)]
 class Early:
     summary: dict
     labels: dict[str, str]
-    cases: CaseStore
+    ring_keys: dict[int, str]
+    cases: CaseStore | None
 
 
 class EarlyUnavailable(Exception):
     pass
 
 
-def load_early(directory: Path) -> Early:
+class CasesUnavailable(Exception):
+    pass
+
+
+def load_early(directory: Path, store: Store) -> Early:
     summary = json.loads((directory / "early.json").read_text(encoding="utf-8"))
     labels = {row["feature"]: row["label"] for row in summary["features"]}
-    return Early(summary, labels, CaseStore(Path(os.environ.get("MULENET_CASES", DEFAULT_CASES))))
+    edges = defaultdict(list)
+    for row in store.rows("SELECT ring_id, edge_id FROM early_ring_edges"):
+        edges[row["ring_id"]].append(row["edge_id"])
+    ring_keys = {ring_id: ring_key(edge_ids) for ring_id, edge_ids in edges.items()}
+    try:
+        cases = CaseStore(Path(os.environ.get("MULENET_CASES", DEFAULT_CASES)))
+    except (OSError, sqlite3.Error, CaseStoreError):
+        logger.exception("The case store could not be opened; case routes will answer 503")
+        cases = None
+    return Early(summary, labels, ring_keys, cases)
 
 
 def load_metrics(directory: Path, store: Store) -> Metrics:
@@ -96,7 +113,7 @@ async def lifespan(app: FastAPI):
     with Store.open(artifact_dir) as store:
         app.state.store = store
         app.state.metrics = load_metrics(artifact_dir, store)
-        app.state.early = load_early(artifact_dir) if store.early else None
+        app.state.early = load_early(artifact_dir, store) if store.early else None
         yield
 
 
@@ -130,6 +147,11 @@ def create_service() -> FastAPI:
         return error_response(404, "early_unavailable",
                               "The early-warning artifacts are not available in this deployment.")
 
+    @service.exception_handler(CasesUnavailable)
+    async def cases_unavailable(_request: Request, _exc: CasesUnavailable):
+        return error_response(503, "cases_unavailable",
+                              "The case store could not be opened, so cases are unavailable.")
+
     @service.exception_handler(StarletteHTTPException)
     async def http_error(_request: Request, exc: StarletteHTTPException):
         codes = {400: "bad_request", 404: "not_found", 405: "method_not_allowed"}
@@ -146,12 +168,25 @@ def create_service() -> FastAPI:
             logger.exception("MuleNet API request failed")
             return error_response(500, "internal_error", "The request could not be completed.")
 
+    @service.middleware("http")
+    async def cap_post_bodies(request: Request, call_next):
+        if request.method == "POST":
+            length = request.headers.get("content-length")
+            if length is None:
+                return error_response(411, "length_required", "A POST request must send a Content-Length header.")
+            if int(length) > MAX_BODY_BYTES:
+                return error_response(413, "payload_too_large",
+                                      f"The request body must not exceed {MAX_BODY_BYTES} bytes.")
+        return await call_next(request)
+
     service.add_middleware(
         CORSMiddleware,
         allow_origins=[os.environ.get("MULENET_FRONTEND_ORIGIN", "http://localhost:3000")],
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type"],
     )
+    hosts = os.environ.get("MULENET_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
+    service.add_middleware(TrustedHostMiddleware, allowed_hosts=[host.strip() for host in hosts])
     return service
 
 
@@ -170,9 +205,16 @@ def get_early(request: Request) -> Early:
     return early
 
 
+def get_cases(early: Annotated[Early, Depends(get_early)]) -> CaseStore:
+    if early.cases is None:
+        raise CasesUnavailable
+    return early.cases
+
+
 Db = Annotated[Store, Depends(get_store)]
 ArtifactMetrics = Annotated[Metrics, Depends(get_metrics)]
 EarlyArtifacts = Annotated[Early, Depends(get_early)]
+Cases = Annotated[CaseStore, Depends(get_cases)]
 app = create_service()
 early_routes = APIRouter(dependencies=[Depends(get_early)])
 
@@ -520,12 +562,14 @@ def early_timeline(store: Db, early: EarlyArtifacts, at: Timestamp = None):
 def early_rings(
     store: Db,
     early: EarlyArtifacts,
+    cases: Cases,
     status: CaseStatusName | None = None,
     sort: Literal["first_alert", "usd", "size", "risk"] = "first_alert",
     limit: Limit = 50,
     cursor: Cursor = None,
 ):
-    statuses = early.cases.statuses()
+    by_key = cases.statuses()
+    statuses = {ring_id: by_key[key] for ring_id, key in early.ring_keys.items() if key in by_key}
     query = f"""
         WITH state AS (SELECT unnest(?::INTEGER[]) AS ring_id, unnest(?::VARCHAR[]) AS status)
         SELECT {EARLY_RING_COLUMNS}, coalesce(state.status, 'new') AS status
@@ -541,7 +585,7 @@ def early_rings(
 
 
 @early_routes.get("/api/early/rings/{ring_id}", response_model=EarlyRingDetail)
-def early_ring(ring_id: int, store: Db, early: EarlyArtifacts):
+def early_ring(ring_id: int, store: Db, early: EarlyArtifacts, cases: Cases):
     ring = find_early_ring(store, ring_id)
     edges = store.rows(f"""
         SELECT edge_id, ts, src AS "from", dst AS "to", usd, prob, flagged, flagged_ctx
@@ -572,7 +616,7 @@ def early_ring(ring_id: int, store: Db, early: EarlyArtifacts):
     matched = None
     if ring["matched_pattern_id"] is not None:
         matched = {"id": ring["matched_pattern_id"], "type": ring["matched_type"], "overlap": ring["overlap"]}
-    case = early.cases.case(ring_id)
+    case = cases.case(ring_id, early.ring_keys[ring_id])
     return {
         "ring": {**ring, "status": case["status"]},
         "accounts": accounts,
@@ -590,21 +634,15 @@ def early_ring(ring_id: int, store: Db, early: EarlyArtifacts):
 
 
 @early_routes.get("/api/cases/{ring_id}", response_model=Case)
-def get_case(ring_id: int, store: Db, early: EarlyArtifacts):
+def get_case(ring_id: int, store: Db, early: EarlyArtifacts, cases: Cases):
     find_early_ring(store, ring_id)
-    return early.cases.case(ring_id)
-
-
-REQUIRED_BY_ACTION = {"status": "status", "assign": "note", "note": "note", "feedback": "label"}
+    return cases.case(ring_id, early.ring_keys[ring_id])
 
 
 @early_routes.post("/api/cases/{ring_id}/events", response_model=Case, status_code=201)
-def add_case_event(ring_id: int, event: CaseEventIn, store: Db, early: EarlyArtifacts):
+def add_case_event(ring_id: int, event: CaseEventIn, store: Db, early: EarlyArtifacts, cases: Cases):
     find_early_ring(store, ring_id)
-    required = REQUIRED_BY_ACTION[event.action]
-    if not getattr(event, required):
-        raise HTTPException(400, f"{required} is required for a {event.action} action.")
-    return early.cases.append(ring_id, **event.model_dump())
+    return cases.append(ring_id, early.ring_keys[ring_id], **event.model_dump())
 
 
 app.include_router(early_routes)
