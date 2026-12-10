@@ -13,6 +13,7 @@ import type {
 import { EarlyUnavailable } from "./early-common";
 import { EarlyReplay } from "./early-replay";
 import { PageHeader, Status, Table, TableTimestamp } from "./ui";
+import { useFitSelects } from "./select-sizer";
 
 type Choices = { scorer: EarlyScorer; cadence: EarlyCadence; criterion: EarlyCriterion; subset: EarlySubset };
 
@@ -29,6 +30,7 @@ function Choice<K extends string>({ label, value, options, onChange }: {
 }
 
 export function EarlyWarning() {
+  const fitSelects = useFitSelects<HTMLDivElement>();
   const summary = useApi("/early/summary");
   const [choices, setChoices] = useState<Choices>({
     scorer: "early_ctx", cadence: "hourly", criterion: "edge", subset: "all",
@@ -42,7 +44,7 @@ export function EarlyWarning() {
       <PageHeader
         title="Early warning"
         actions={data && (
-          <div className="filters header-filters" role="group" aria-label="Early-warning controls">
+          <div className="filters header-filters" role="group" aria-label="Early-warning controls" ref={fitSelects}>
             <Choice label="Scorer" value={choices.scorer} options={scorers} onChange={set("scorer")} />
             <Choice label="Alert cadence" value={choices.cadence} options={cadences} onChange={set("cadence")} />
             <Choice label="Detected when" value={choices.criterion} options={criteria} onChange={set("criterion")} />

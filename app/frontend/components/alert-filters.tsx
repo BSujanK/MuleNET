@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { modelName } from "../lib/format";
+import { useFitSelects } from "./select-sizer";
 
 export function AlertFilters({
   models, defaultModel, formats, onApply, pending = false, succeeded = true,
@@ -11,6 +12,7 @@ export function AlertFilters({
   pending?: boolean;
   succeeded?: boolean;
 }) {
+  const fitSelects = useFitSelects<HTMLFormElement>();
   const [submitted, setSubmitted] = useState(false);
   const phase = !submitted ? "idle" : pending ? "loading" : succeeded ? "done" : "idle";
 
@@ -34,7 +36,7 @@ export function AlertFilters({
   }
 
   return (
-    <form className="filters" onSubmit={apply} aria-label="Alert filters">
+    <form className="filters" onSubmit={apply} aria-label="Alert filters" ref={fitSelects}>
       <label>Model
         <select name="model" defaultValue={defaultModel}>
           {models.map((model) => <option key={model} value={model}>{modelName(model)}</option>)}

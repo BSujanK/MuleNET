@@ -6,8 +6,10 @@ import { useCursorList } from "../lib/use-api";
 import { CaseStatusPill, EarlyRingLink, EarlyUnavailable } from "./early-common";
 import { Pagination } from "./pagination";
 import { PageHeader, Risk, Status, Table, TableTimestamp } from "./ui";
+import { useFitSelects } from "./select-sizer";
 
 export function CaseQueue() {
+  const fitSelects = useFitSelects<HTMLDivElement>();
   const { result, retry, filters, updateFilters, pagination } = useCursorList("/early/rings", { sort: "first_alert" });
   const rows = result?.ok ? result.data.items : [];
   const unavailable = result !== undefined && isEarlyUnavailable(result);
@@ -16,7 +18,7 @@ export function CaseQueue() {
       <PageHeader
         title="Cases"
         actions={!unavailable && (
-          <div className="filters header-filters" role="group" aria-label="Case filters">
+          <div className="filters header-filters" role="group" aria-label="Case filters" ref={fitSelects}>
             <label>Status
               <select value={filters.status ?? ""} onChange={(event) => {
                 const status = event.target.value;

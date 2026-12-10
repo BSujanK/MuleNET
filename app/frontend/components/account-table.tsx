@@ -4,8 +4,10 @@ import { count, percent } from "../lib/format";
 import { useCursorList } from "../lib/use-api";
 import { Pagination } from "./pagination";
 import { AccountLink, PageHeader, RingLink, Risk, Status, Table } from "./ui";
+import { useFitSelects } from "./select-sizer";
 
 export function AccountTable({ model }: { model: string }) {
+  const fitSelects = useFitSelects<HTMLDivElement>();
   const { result, retry, filters, updateFilters, pagination } = useCursorList("/accounts", { sort: "risk_max" });
   const rows = result?.ok ? result.data.items : [];
 
@@ -14,7 +16,7 @@ export function AccountTable({ model }: { model: string }) {
       <PageHeader
         title="Accounts"
         actions={
-          <div className="filters header-filters" role="group" aria-label="Account filters">
+          <div className="filters header-filters" role="group" aria-label="Account filters" ref={fitSelects}>
             <label>Sort by
               <select value={filters.sort} onChange={(event) => updateFilters({ ...filters, sort: event.target.value })}>
                 <option value="risk_max">Maximum risk</option><option value="n_flagged">Flagged transfers</option>

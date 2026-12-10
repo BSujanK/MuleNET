@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { postApi } from "../lib/api";
 import { caseStatuses, statusLabel } from "../lib/early";
 import type { CaseEvent, CaseEventRequest, CaseLabel, CaseRecord, CaseStatus } from "../lib/types";
+import { useFitSelects } from "./select-sizer";
 
 const analystKey = "mulenet.analyst";
 const labels: [CaseLabel, string][] = [["confirmed", "Confirmed"], ["false_positive", "False positive"]];
@@ -21,6 +22,7 @@ function describe(event: CaseEvent) {
 const eventTime = (at: string) => `${at.slice(0, 19).replace("T", " ")} UTC`;
 
 export function CasePanel({ record, onChange }: { record: CaseRecord; onChange: (record: CaseRecord) => void }) {
+  const fitSelects = useFitSelects<HTMLDivElement>();
   const id = useId();
   const analyst = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<CaseStatus>(record.status);
@@ -55,7 +57,7 @@ export function CasePanel({ record, onChange }: { record: CaseRecord; onChange: 
 
   const events = [...record.events].sort((a, b) => b.id - a.id);
   return (
-    <div className="case-panel">
+    <div className="case-panel" ref={fitSelects}>
       <p className="case-summary">
         <span>Assignee: <strong>{record.assignee ?? "nobody yet"}</strong></span>
         <span>Label: <strong>{record.label ? labelText(record.label) : "none yet"}</strong></span>
