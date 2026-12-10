@@ -402,9 +402,7 @@ button.text-button:hover:not(:disabled) { background: transparent; text-decorati
 }
 .graph-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; color: var(--label); font-size: 12px; }
 .graph-legend span { display: inline-flex; align-items: center; gap: 5px; }
-.legend-node { width: 12px; height: 12px; border: 1px solid #c5b2ff; border-radius: 50%; background: #1d162c; }
 .legend-score { width: 20px; height: 2px; background: linear-gradient(90deg, #ffb86b, #ff6278); }
-.legend-dashed { width: 18px; border-top: 2px dashed var(--ink); }
 
 @media (prefers-reduced-motion: no-preference) {
   a, button, select, .filters .checkbox, tbody tr > * { transition: background-color 120ms, color 120ms, text-decoration-color 120ms; }

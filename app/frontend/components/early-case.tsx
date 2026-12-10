@@ -88,7 +88,7 @@ export function EarlyCase({ detail }: { detail: EarlyRingDetail }) {
           nodes={graph.nodes}
           edges={graph.edges}
           label={`Directed transfer graph for early ring ${ring.ring_id}`}
-          summary={`${count(graph.nodes.length)} accounts and ${count(graph.edges.length)} directed transfers. Node size and edge colour show the highest alert probability involved.`}
+          summary={`${count(graph.nodes.length)} accounts and ${count(graph.edges.length)} directed transfers. Edge colour shows the highest alert probability between each pair.`}
         />
       </section>
       <section className="glow-panel light-ember panel" aria-labelledby="case-reasons">

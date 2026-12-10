@@ -5,7 +5,7 @@ import { useMemo, useState, type CSSProperties } from "react";
 import { count, decimal, timestamp } from "../lib/format";
 import type { RingEdge, RingNode } from "../lib/types";
 import { CopyButton } from "./copy-button";
-import { edgeRgb, nodeRgb, TransferGraph } from "./transfer-graph";
+import { edgeRgb, ROLES, roles, TransferGraph } from "./transfer-graph";
 import { Risk, Status } from "./ui";
 
 const tint = (rgb: [number, number, number]) => ({ "--tint": rgb.join(" ") }) as CSSProperties;
@@ -27,6 +27,7 @@ export function RingNetwork({
     }
     return totals;
   }, [nodes, edges]);
+  const role = useMemo(() => roles(nodes, edges), [nodes, edges]);
   const accounts = useMemo(() => [...nodes].sort((a, b) => b.risk - a.risk || a.id.localeCompare(b.id)), [nodes]);
   const ordered = useMemo(() => [...edges].sort((a, b) => a.ts - b.ts || a.id - b.id), [edges]);
   const transfers = selected ? ordered.filter((edge) => edge.source === selected || edge.target === selected) : ordered;
@@ -59,10 +60,10 @@ export function RingNetwork({
                   const flow = flows.get(node.id)!;
                   const active = node.id === selected;
                   return (
-                    <li key={node.id} className={`record-card account-card${active ? " active" : ""}`} style={tint(nodeRgb(node.risk))}>
+                    <li key={node.id} className={`record-card account-card${active ? " active" : ""}`} style={tint(ROLES[role.get(node.id)!].rgb)}>
                       <button type="button" className="record-pick" aria-pressed={active} onClick={() => setSelected(active ? null : node.id)}>
                         <span className="mono record-title">{node.id}</span>
-                        <span className="record-meta">Bank <span className="mono">{node.bank}</span></span>
+                        <span className="record-meta">{ROLES[role.get(node.id)!].label} · Bank <span className="mono">{node.bank}</span></span>
                       </button>
                       <Risk value={node.risk} />
                       <dl className="record-flow">

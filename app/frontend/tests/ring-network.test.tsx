@@ -32,7 +32,7 @@ test("lists accounts by risk and transfers by time, and picking an account keeps
   render(<RingNetwork ringId={7} nodes={nodes} edges={edges} summary="3 accounts" />);
 
   const accounts = within(screen.getByRole("list", { name: "Ring accounts" })).getAllByRole("button", { pressed: false });
-  expect(accounts.map((button) => button.textContent)).toEqual(["001:BBank 001", "002:CBank 002", "001:ABank 001"]);
+  expect(accounts.map((button) => button.textContent)).toEqual(["001:BPasses money on · Bank 001", "002:CPasses money on · Bank 002", "001:APasses money on · Bank 001"]);
   expect(transferIds()).toEqual(["10", "20", "30"]);
 
   await user.click(screen.getByRole("button", { name: /^001:A/ }));

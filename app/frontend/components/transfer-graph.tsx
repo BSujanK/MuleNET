@@ -3,7 +3,7 @@
 import cytoscape, { type Core, type EdgeSingular, type EventObject, type LayoutOptions } from "cytoscape";
 import dagre from "cytoscape-dagre";
 import { useEffect, useRef, useState } from "react";
-import { decimal, percent, timestamp } from "../lib/format";
+import { count, decimal, percent, timestamp } from "../lib/format";
 import type { RingEdge, RingNode } from "../lib/types";
 import { Status } from "./ui";
 
@@ -23,38 +23,79 @@ export const paidLine = (edge: GraphEdge) =>
   edge.amount === null ? "Paid: no USD rate" : `Paid ${decimal(edge.amount)}${edge.currency ? ` ${edge.currency}` : ""}`;
 
 type Rgb = [number, number, number];
-const IRIS: Rgb = [138, 107, 255];
-const CORAL: Rgb = [255, 98, 120];
 const AMBER: Rgb = [255, 184, 107];
+const CORAL: Rgb = [255, 98, 120];
 const GREY: Rgb = [146, 144, 141];
-
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => a.map((v, i) => Math.round(v + (b[i] - v) * clamp01(t))) as Rgb;
-const hex = (rgb: Rgb) => `#${rgb.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
-const lighten = (rgb: Rgb, t: number) => mix(rgb, [255, 255, 255], t);
-const darken = (rgb: Rgb, t: number) => mix(rgb, [8, 6, 14], t);
+export const hex = (rgb: Rgb) => `#${rgb.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 
-/** Node colour: iris for low risk, coral for high risk. */
-export const nodeRgb = (risk: number | null): Rgb => (risk === null ? GREY : mix(IRIS, CORAL, risk));
 /** Edge colour: amber to coral as the transfer's probability rises, as elsewhere in the app. */
 export const edgeRgb = (prob: number | null): Rgb => (prob === null ? GREY : mix(AMBER, CORAL, prob));
 
+export type Role = "source" | "through" | "sink";
+export const ROLES: Record<Role, { label: string; rgb: Rgb }> = {
+  source: { label: "Sends only", rgb: [86, 180, 233] },
+  through: { label: "Passes money on", rgb: [236, 232, 246] },
+  sink: { label: "Receives only", rgb: [61, 214, 163] },
+};
+
+/** An account's role among the shown transfers; transfers to itself do not count. */
+export function roles(nodes: { id: string }[], edges: { source: string; target: string }[]) {
+  const sends = new Set<string>();
+  const receives = new Set<string>();
+  for (const edge of edges) {
+    if (edge.source === edge.target) continue;
+    sends.add(edge.source);
+    receives.add(edge.target);
+  }
+  return new Map<string, Role>(nodes.map((node) => [
+    node.id,
+    sends.has(node.id) && !receives.has(node.id) ? "source" : receives.has(node.id) && !sends.has(node.id) ? "sink" : "through",
+  ]));
+}
+
+type Pair = { id: string; source: string; target: string; transfers: GraphEdge[]; prob: number | null; known: number };
+
+/**
+ * One drawn edge per sender and receiver, so repeated transfers do not fan out into bundles. Transfers from an
+ * account to itself are left out of the drawing and counted in the account's tooltip.
+ */
+function pairs(edges: GraphEdge[]): Pair[] {
+  const grouped = new Map<string, Pair>();
+  for (const edge of edges) {
+    if (edge.source === edge.target) continue;
+    const key = `${edge.source}>${edge.target}`;
+    let pair = grouped.get(key);
+    if (!pair) {
+      pair = { id: `pair-${grouped.size}`, source: edge.source, target: edge.target, transfers: [], prob: null, known: 0 };
+      grouped.set(key, pair);
+    }
+    pair.transfers.push(edge);
+    if (edge.prob !== null) pair.prob = Math.max(pair.prob ?? 0, edge.prob);
+    if (edge.is_laundering) pair.known += 1;
+  }
+  return [...grouped.values()];
+}
+
 /** Large graphs read better with a force layout; small ones keep the left-to-right flow. */
 const FLOW_LIMIT = 18;
+const HUBS = 6;
+const NAMED_NEIGHBOURS = 8;
+const PADDING = 36;
 
-function layoutFor(count: number): LayoutOptions {
-  if (count <= FLOW_LIMIT) {
-    return { name: "dagre", rankDir: "LR", rankSep: 135, nodeSep: 48, acyclicer: "greedy", padding: 38, fit: false } as LayoutOptions;
+function layoutFor(size: number): LayoutOptions {
+  if (size <= FLOW_LIMIT) {
+    return { name: "dagre", rankDir: "LR", rankSep: 150, nodeSep: 44, acyclicer: "greedy", padding: PADDING, fit: false } as LayoutOptions;
   }
   return {
-    name: "cose", animate: false, randomize: false, fit: false, padding: 30,
-    nodeRepulsion: () => 14000, idealEdgeLength: () => 64, edgeElasticity: () => 90,
-    nodeOverlap: 12, gravity: 0.9, numIter: 1600, componentSpacing: 60,
+    name: "cose", animate: false, randomize: false, fit: false, padding: PADDING, nodeDimensionsIncludeLabels: true,
+    nodeRepulsion: () => 16000, idealEdgeLength: () => 78, edgeElasticity: () => 90,
+    nodeOverlap: 16, gravity: 0.8, numIter: 1800, componentSpacing: 70,
   } as LayoutOptions;
 }
 
 type Point = { x: number; y: number };
-type Flow = { edge: EdgeSingular; rgb: Rgb; period: number; phase: number; known: boolean };
 type Tooltip = { title: string; lines: string[]; left: number; top: number };
 
 function pointOnEdge(points: Point[], t: number): Point {
@@ -97,126 +138,114 @@ export function TransferGraph({
     if (!element || !canvas || !nodes.length) return;
     let graph: Core | undefined;
     let observer: ResizeObserver | undefined;
-    let visibility: IntersectionObserver | undefined;
     let frame = 0;
     let flowFrame = 0;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     try {
-      const ring = Math.max(120, nodes.length * 9);
+      const role = roles(nodes, edges);
+      const drawn = pairs(edges);
+      const degree = new Map<string, number>(nodes.map((node) => [node.id, 0]));
+      const own = new Map<string, number>();
+      for (const edge of edges) {
+        if (edge.source === edge.target) own.set(edge.source, (own.get(edge.source) ?? 0) + 1);
+        degree.set(edge.source, (degree.get(edge.source) ?? 0) + 1);
+        if (edge.target !== edge.source) degree.set(edge.target, (degree.get(edge.target) ?? 0) + 1);
+      }
+      const hubs = new Set([...nodes].sort((a, b) => (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0)).slice(0, nodes.length <= FLOW_LIMIT ? nodes.length : HUBS).map((node) => node.id));
+      if (center) hubs.add(center);
+      const most = Math.max(1, ...degree.values());
+      const radius = Math.max(120, nodes.length * 9);
+
+      /** Sizes are scaled by k so that, once the graph is fitted, nodes, lines and labels keep their screen size. */
+      const sheet = (k: number): cytoscape.StylesheetJson => [
+      {
+        selector: "node",
+        style: {
+          width: `mapData(size, 0, ${most}, ${10 * k}, ${30 * k})`, height: `mapData(size, 0, ${most}, ${10 * k}, ${30 * k})`,
+          "background-color": "data(color)",
+          "border-width": 2 * k, "border-color": "#0b0d12",
+          label: "", "font-family": `${getComputedStyle(element).getPropertyValue("--font-mono")}, monospace`,
+          "font-size": 10 * k, color: "#e9e7f0",
+          "text-valign": "bottom", "text-margin-y": 5 * k,
+          "text-background-color": "#0b0d12", "text-background-opacity": 0.85,
+          "text-background-padding": `${2 * k}px`, "text-background-shape": "roundrectangle",
+          "transition-property": "opacity", "transition-duration": 160,
+        },
+      },
+      { selector: "node.hub, node.named", style: { label: "data(label)" } },
+      { selector: "node.center", style: { "border-color": "#fbfaf8", "border-width": 2.5 * k } },
+      {
+        selector: "node.focus",
+        style: {
+          "border-color": "#fbfaf8", "border-width": 2.5 * k, "z-index": 20,
+          "underlay-color": "data(color)", "underlay-opacity": 0.3, "underlay-padding": 6 * k, "underlay-shape": "ellipse",
+        },
+      },
+      {
+        selector: "edge",
+        style: {
+          width: `mapData(count, 1, 8, ${1.2 * k}, ${4 * k})`, "curve-style": "bezier", "control-point-step-size": 26 * k,
+          "line-color": "data(color)", "line-opacity": (edge: EdgeSingular) => edge.data("alpha"),
+          "target-arrow-shape": "triangle", "target-arrow-color": "data(color)", "arrow-scale": 0.75,
+          "transition-property": "opacity, line-opacity", "transition-duration": 160,
+        },
+      },
+      { selector: "edge.lit", style: { "line-opacity": 1, "z-index": 10 } },
+      { selector: ".faded", style: { opacity: 0.1 } },
+      ];
+
       graph = cytoscape({
         container: element,
         elements: [
           ...nodes.map((node, index) => {
             const angle = (2 * Math.PI * index) / nodes.length;
             return {
-              data: { id: node.id, label: node.id, risk: node.risk ?? 0, record: node },
-              position: { x: Math.cos(angle) * ring, y: Math.sin(angle) * ring },
-              classes: [node.id === center ? "center" : "", node.label_touch ? "touch" : ""].join(" ").trim(),
+              data: { id: node.id, label: node.id, size: degree.get(node.id) ?? 0, color: hex(ROLES[role.get(node.id)!].rgb), record: node },
+              position: { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius },
+              classes: [node.id === center ? "center" : "", hubs.has(node.id) ? "hub" : ""].join(" ").trim(),
             };
           }),
-          ...edges.map((edge) => ({
-            data: { id: `transfer-${edge.id}`, source: edge.source, target: edge.target, record: edge },
-            classes: edge.is_laundering ? "known-edge" : "",
+          ...drawn.map((pair) => ({
+            data: {
+              id: pair.id, source: pair.source, target: pair.target, record: pair,
+              count: pair.transfers.length, color: hex(edgeRgb(pair.prob)), alpha: 0.45 + 0.5 * (pair.prob ?? 0),
+            },
           })),
         ],
-        layout: layoutFor(nodes.length),
+        layout: { name: "preset" },
         minZoom: 0.12,
         maxZoom: 2.6,
         userZoomingEnabled: false,
         boxSelectionEnabled: false,
-        style: [
-          {
-            selector: "node",
-            style: {
-              width: "mapData(risk, 0, 1, 14, 38)", height: "mapData(risk, 0, 1, 14, 38)",
-              label: "data(label)",
-              "font-family": `${getComputedStyle(element).getPropertyValue("--font-mono")}, monospace`,
-              "font-size": 10, "min-zoomed-font-size": 9,
-              color: "#fbfaf8", "text-outline-color": "#050505", "text-outline-width": 2,
-              "text-valign": "bottom", "text-margin-y": 6,
-              "background-fill": "radial-gradient",
-              "border-width": 1.5,
-              "underlay-shape": "ellipse", "underlay-padding": 7, "underlay-opacity": 0.22,
-              "transition-property": "opacity, underlay-opacity, border-width",
-              "transition-duration": 180,
-            },
-          },
-          { selector: "node.touch", style: { "outline-width": 1.5, "outline-color": "#ff6278", "outline-offset": 3, "outline-opacity": 0.9 } },
-          { selector: "node.center", style: { "border-color": "#fbfaf8", "border-width": 3 } },
-          { selector: "node.focus", style: { "underlay-opacity": 0.5, "underlay-padding": 11, "border-color": "#fbfaf8", "border-width": 2.5, "z-index": 20 } },
-          {
-            selector: "edge",
-            style: {
-              width: "mapData(prob, 0, 1, 1.2, 3.2)", "curve-style": "bezier",
-              "line-fill": "linear-gradient", "line-opacity": 0.78,
-              "target-arrow-shape": "triangle", "arrow-scale": 0.8,
-              "transition-property": "opacity, line-opacity", "transition-duration": 180,
-            },
-          },
-          { selector: "edge.known-edge", style: { "line-style": "dashed", "line-dash-pattern": [7, 4] } },
-          { selector: "edge.lit", style: { "line-opacity": 1, "z-index": 10 } },
-          { selector: ".faded", style: { opacity: 0.12 } },
-        ],
+        style: sheet(1),
       });
       const cy = graph;
       core.current = cy;
 
-      cy.batch(() => {
-        cy.nodes().forEach((node) => {
-          const record: GraphNode = node.data("record");
-          const rgb = nodeRgb(record.risk);
-          node.style({
-            "background-gradient-stop-colors": `${hex(lighten(rgb, 0.55))} ${hex(rgb)} ${hex(darken(rgb, 0.7))}`,
-            "background-gradient-stop-positions": "0% 45% 100%",
-            "border-color": hex(lighten(rgb, 0.25)),
-            "underlay-color": hex(rgb),
-          });
-        });
-        cy.edges().forEach((edge) => {
-          const record: GraphEdge = edge.data("record");
-          const from = nodeRgb((edge.source().data("record") as GraphNode).risk);
-          const to = edgeRgb(record.prob);
-          edge.data("prob", record.prob ?? 0);
-          edge.style({
-            "line-gradient-stop-colors": `${hex(darken(from, 0.15))} ${hex(to)}`,
-            "line-gradient-stop-positions": "0% 100%",
-            "target-arrow-color": hex(to),
-          });
-        });
-      });
-      if (nodes.length > FLOW_LIMIT) {
-        // The force layout comes out roughly round; stretch it toward the frame's shape so it uses the width.
-        const box = cy.nodes().boundingBox({});
-        const stretch = Math.min(1.8, Math.max(1, (element.clientWidth / element.clientHeight) / (box.w / Math.max(1, box.h))));
-        const middle = box.x1 + box.w / 2;
-        cy.nodes().positions((node) => ({ x: middle + (node.position("x") - middle) * stretch, y: node.position("y") }));
-      }
-      cy.fit(undefined, 34);
-
-      const applyFocus = () => {
-        const id = focus.current.hover ?? focus.current.selected;
-        cy.batch(() => {
-          cy.elements().removeClass("faded lit focus");
-          if (!id) return;
-          const node = cy.getElementById(id);
-          if (node.empty()) return;
-          const hood = node.closedNeighborhood();
-          cy.elements().not(hood).addClass("faded");
-          node.addClass("focus");
-          node.connectedEdges().addClass("lit");
-        });
+      const arrange = () => {
+        if (nodes.length > FLOW_LIMIT) {
+          // When the force layout comes out in the other orientation from the frame, turn it on its side, which keeps every
+          // distance, then stretch what is left toward the frame's shape so it uses the width.
+          const tall = cy.nodes().boundingBox({ includeLabels: false });
+          if ((tall.h > tall.w) !== (element.clientHeight > element.clientWidth)) {
+            const cx = tall.x1 + tall.w / 2;
+            const cy0 = tall.y1 + tall.h / 2;
+            cy.nodes().positions((node) => ({ x: cx + (node.position("y") - cy0), y: cy0 - (node.position("x") - cx) }));
+          }
+          const box = cy.nodes().boundingBox({ includeLabels: false });
+          const stretch = Math.min(2.2, Math.max(1, (element.clientWidth / element.clientHeight) / (box.w / Math.max(1, box.h))));
+          const middle = box.x1 + box.w / 2;
+          cy.nodes().positions((node) => ({ x: middle + (node.position("x") - middle) * stretch, y: node.position("y") }));
+        }
+        cy.fit(undefined, PADDING);
+        const scale = Math.min(3, Math.max(0.5, 1 / cy.zoom()));
+        if (Math.abs(scale - 1) > 0.05) {
+          cy.style(sheet(scale));
+          cy.fit(undefined, PADDING);
+        }
       };
-      refocus.current = applyFocus;
-      applyFocus();
 
-      const flows: Flow[] = cy.edges().map((edge, index) => {
-        const record: GraphEdge = edge.data("record");
-        const prob = record.prob ?? 0;
-        return { edge, rgb: edgeRgb(record.prob), period: 3400 - 2000 * prob, phase: (index * 0.6180339) % 1, known: !!record.is_laundering };
-      });
       const context = canvas.getContext("2d");
-      let visible = true;
-
       const sizeCanvas = () => {
         const ratio = window.devicePixelRatio || 1;
         canvas.width = Math.round(element.clientWidth * ratio);
@@ -224,80 +253,93 @@ export function TransferGraph({
         context?.setTransform(ratio, 0, 0, ratio, 0, 0);
       };
       sizeCanvas();
+      let lit: EdgeSingular[] = [];
 
       const drawFlows = (time: number) => {
         flowFrame = 0;
         if (!context || cy.destroyed()) return;
         context.clearRect(0, 0, element.clientWidth, element.clientHeight);
+        if (!lit.length) return;
         const zoom = cy.zoom();
         const pan = cy.pan();
         const toScreen = (p: Point) => ({ x: p.x * zoom + pan.x, y: p.y * zoom + pan.y });
-        const id = focus.current.hover ?? focus.current.selected;
-        const radius = Math.max(1.4, Math.min(3.2, 2.4 * zoom));
-        context.globalCompositeOperation = "lighter";
-        for (const flow of flows) {
-          if (id && flow.edge.source().id() !== id && flow.edge.target().id() !== id) continue;
-          const source = flow.edge.sourceEndpoint();
-          const target = flow.edge.targetEndpoint();
-          if (!source || !target) continue;
-          const controls = (flow.edge.controlPoints() ?? []) as Point[];
-          const path = [source, ...controls, target].map(toScreen);
-          const t = ((time / flow.period) + flow.phase) % 1;
+        const width = Math.max(1.6, Math.min(3, 2.2 * zoom));
+        lit.forEach((edge, index) => {
+          const source = edge.sourceEndpoint();
+          const target = edge.targetEndpoint();
+          if (!source || !target) return;
+          const path = [source, ...((edge.controlPoints() ?? []) as Point[]), target].map(toScreen);
+          const t = ((time / 1800) + index * 0.37) % 1;
           const head = pointOnEdge(path, t);
-          const tail = pointOnEdge(path, Math.max(0, t - 0.08));
-          const [r, g, b] = flow.known ? CORAL : flow.rgb;
-          const fade = Math.min(1, t / 0.12, (1 - t) / 0.12);
+          const tail = pointOnEdge(path, Math.max(0, t - 0.12));
+          const fade = Math.min(1, t / 0.1, (1 - t) / 0.1);
           const trail = context.createLinearGradient(tail.x, tail.y, head.x, head.y);
-          trail.addColorStop(0, `rgb(${r} ${g} ${b} / 0)`);
-          trail.addColorStop(1, `rgb(${r} ${g} ${b} / ${0.85 * fade})`);
+          trail.addColorStop(0, "rgb(255 255 255 / 0)");
+          trail.addColorStop(1, `rgb(255 255 255 / ${0.9 * fade})`);
           context.strokeStyle = trail;
-          context.lineWidth = radius * 1.2;
+          context.lineWidth = width;
           context.lineCap = "round";
           context.beginPath();
           context.moveTo(tail.x, tail.y);
           context.lineTo(head.x, head.y);
           context.stroke();
-          const glow = context.createRadialGradient(head.x, head.y, 0, head.x, head.y, radius * 3.2);
-          glow.addColorStop(0, `rgb(255 244 236 / ${fade})`);
-          glow.addColorStop(0.3, `rgb(${r} ${g} ${b} / ${0.75 * fade})`);
-          glow.addColorStop(1, `rgb(${r} ${g} ${b} / 0)`);
-          context.fillStyle = glow;
-          context.beginPath();
-          context.arc(head.x, head.y, radius * 3.2, 0, Math.PI * 2);
-          context.fill();
-        }
-        context.globalCompositeOperation = "source-over";
-        if (!still && visible) flowFrame = requestAnimationFrame(drawFlows);
-      };
-      const startFlows = () => {
-        if (!flowFrame) flowFrame = requestAnimationFrame(drawFlows);
+        });
+        flowFrame = requestAnimationFrame(drawFlows);
       };
 
-      if (!still) {
+      const applyFocus = () => {
+        const id = focus.current.hover ?? focus.current.selected;
+        cy.batch(() => {
+          cy.elements().removeClass("faded lit focus named");
+          if (!id) return;
+          const node = cy.getElementById(id);
+          if (node.empty()) return;
+          const hood = node.closedNeighborhood();
+          cy.elements().not(hood).addClass("faded");
+          // Name the neighbours only while their labels can sit apart; a busy account names just itself.
+          (hood.nodes().length <= NAMED_NEIGHBOURS + 1 ? hood.nodes() : node).addClass("named");
+          node.addClass("focus");
+          node.connectedEdges().addClass("lit");
+        });
+        lit = id && !still ? (cy.getElementById(id).connectedEdges().toArray() as EdgeSingular[]) : [];
+        cancelAnimationFrame(flowFrame);
+        flowFrame = 0;
+        context?.clearRect(0, 0, element.clientWidth, element.clientHeight);
+        if (lit.length) flowFrame = requestAnimationFrame(drawFlows);
+      };
+      refocus.current = applyFocus;
+
+      const show = () => {
+        element.style.visibility = "";
+        if (still) {
+          applyFocus();
+          return;
+        }
         const sizes = cy.nodes().map((node) => ({ node, size: node.width() }));
         const start = performance.now();
         const reveal = (time: number) => {
-          const progress = 1 - (1 - Math.min(1, Math.max(0, time - start) / 520)) ** 4;
-          const scale = 0.72 + 0.28 * progress;
+          const progress = 1 - (1 - Math.min(1, Math.max(0, time - start) / 420)) ** 3;
           cy.batch(() => {
             for (const { node, size } of sizes) {
               if (progress === 1) node.removeStyle("opacity width height");
-              else node.style({ opacity: progress, width: size * scale, height: size * scale });
+              else node.style({ opacity: progress, width: size * (0.8 + 0.2 * progress), height: size * (0.8 + 0.2 * progress) });
             }
           });
           if (progress < 1) frame = requestAnimationFrame(reveal);
-          else startFlows();
+          else applyFocus();
         };
         reveal(start);
-        visibility = new IntersectionObserver(([entry]) => {
-          visible = entry.isIntersecting;
-          if (visible) startFlows();
-        });
-        visibility.observe(element);
-      } else {
-        cy.on("render", () => startFlows());
-        startFlows();
-      }
+      };
+
+      // Stretch, fit and size only once the layout has placed the nodes; until then nothing is shown.
+      element.style.visibility = "hidden";
+      const layout = cy.layout(layoutFor(nodes.length));
+      layout.one("layoutstop", () => {
+        if (cy.destroyed()) return;
+        arrange();
+        show();
+      });
+      layout.run();
 
       void document.fonts.ready.then(() => {
         if (!cy.destroyed()) cy.forceRender();
@@ -305,8 +347,8 @@ export function TransferGraph({
       cy.on("mouseover tap", "node, edge", (event: EventObject) => {
         const target = event.target;
         const position = event.renderedPosition;
-        const left = Math.max(8, Math.min(position.x + 12, element.clientWidth - 250));
-        const top = Math.max(8, Math.min(position.y + 12, element.clientHeight - 145));
+        const left = Math.max(8, Math.min(position.x + 14, element.clientWidth - 260));
+        const top = Math.max(8, Math.min(position.y + 14, element.clientHeight - 160));
         if (target.isNode()) {
           const node: GraphNode = target.data("record");
           if (event.type === "mouseover") {
@@ -316,6 +358,8 @@ export function TransferGraph({
           setTooltip({
             title: node.id, left, top,
             lines: [
+              `${ROLES[role.get(node.id)!].label} · ${count(degree.get(node.id) ?? 0)} shown transfers`,
+              ...(own.get(node.id) ? [`${count(own.get(node.id)!)} to itself, not drawn`] : []),
               `Bank ${node.bank}`,
               node.risk === null ? "Risk unavailable" : `Risk ${percent(node.risk)}`,
               ...(node.label_touch ? ["Touches known laundering"] : []),
@@ -323,14 +367,22 @@ export function TransferGraph({
             ],
           });
         } else {
-          const edge: GraphEdge = target.data("record");
+          const pair: Pair = target.data("record");
+          const first = pair.transfers[0];
+          const single = pair.transfers.length === 1;
+          const times = pair.transfers.map((edge) => edge.ts);
+          const paid = pair.transfers.every((edge) => edge.amount !== null)
+            ? pair.transfers.reduce((total, edge) => total + (edge.amount ?? 0), 0) : null;
           setTooltip({
-            title: `Transfer ${edge.id}`, left, top,
+            title: single ? `Transfer ${first.id}` : `${count(pair.transfers.length)} transfers`, left, top,
             lines: [
-              `${edge.source} → ${edge.target}`, `${timestamp(edge.ts)} UTC`,
-              paidLine(edge),
-              edge.prob === null ? "Score unavailable" : `Probability ${percent(edge.prob)}`,
-              ...(edge.is_laundering === null ? [] : [edge.is_laundering ? "Known laundering" : "Legitimate"]),
+              `${pair.source} → ${pair.target}`,
+              single ? `${timestamp(first.ts)} UTC` : `${timestamp(Math.min(...times))} to ${timestamp(Math.max(...times))} UTC`,
+              single ? paidLine(first) : paid === null ? "Paid: no USD rate for some" : `Paid ${decimal(paid)} in total`,
+              pair.prob === null ? "Score unavailable" : `${single ? "Probability" : "Highest probability"} ${percent(pair.prob)}`,
+              ...(pair.transfers.some((edge) => edge.is_laundering !== null)
+                ? [single ? (pair.known ? "Known laundering" : "Legitimate") : `${count(pair.known)} known laundering`]
+                : []),
             ],
           });
         }
@@ -355,9 +407,8 @@ export function TransferGraph({
       });
       observer = new ResizeObserver(() => {
         cy.resize();
-        cy.fit(undefined, 34);
+        cy.fit(undefined, PADDING);
         sizeCanvas();
-        startFlows();
       });
       observer.observe(element);
     } catch {
@@ -371,7 +422,6 @@ export function TransferGraph({
       cancelAnimationFrame(frame);
       cancelAnimationFrame(flowFrame);
       observer?.disconnect();
-      visibility?.disconnect();
       graph?.destroy();
       core.current = null;
       refocus.current = () => {};
@@ -411,15 +461,16 @@ export function TransferGraph({
           </div>
           <div className="graph-controls">
             <div className="graph-legend">
-              <span><i className="legend-node" aria-hidden="true" /> Size and colour: account risk</span>
-              <span><i className="legend-score" aria-hidden="true" /> Amber to coral as probability rises; light moves the way money moved</span>
-              {nodes.some((node) => node.label_touch) && <span><i className="legend-touch" aria-hidden="true" /> Ring: touches known laundering</span>}
-              {edges.some((edge) => edge.is_laundering !== null) && <span><i className="legend-dashed" aria-hidden="true" /> Known laundering</span>}
+              {(Object.keys(ROLES) as Role[]).map((key) => (
+                <span key={key}><i className="legend-role" style={{ background: hex(ROLES[key].rgb) }} aria-hidden="true" /> {ROLES[key].label}</span>
+              ))}
+              <span><i className="legend-score" aria-hidden="true" /> Highest probability, amber to coral</span>
+              <span className="muted">Size: transfers made · Line width: transfers between the pair</span>
             </div>
             <div className="button-group" role="group" aria-label="Graph zoom">
               <button type="button" onClick={() => zoom(1 / 1.3)}>Zoom out</button>
               <button type="button" onClick={() => zoom(1.3)}>Zoom in</button>
-              <button type="button" onClick={() => core.current?.fit(undefined, 34)}>Fit graph</button>
+              <button type="button" onClick={() => core.current?.fit(undefined, PADDING)}>Fit graph</button>
             </div>
           </div>
         </>

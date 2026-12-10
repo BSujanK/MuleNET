@@ -55,7 +55,7 @@ function AccountNetwork({ detail, model }: { detail: AccountDetail; model: strin
             {...graph}
             center={detail.account.acct_key}
             label={`Directed transfers around account ${detail.account.acct_key}`}
-            summary={`Showing ${count(graph.edges.length)} of ${count(detail.edges.length)} transfers between ${count(graph.nodes.length)} accounts, prioritised by ${modelName(model)} probability and recency. Counterparty size reflects its highest displayed score.`}
+            summary={`Showing ${count(graph.edges.length)} of ${count(detail.edges.length)} transfers between ${count(graph.nodes.length)} accounts, prioritised by ${modelName(model)} probability and recency.`}
           />
         ) : <Status>No transfers are linked to this account.</Status>}
       </section>
