@@ -675,6 +675,7 @@ textarea {
 .graph-canvas { height: clamp(340px, 56vh, 600px); }
 .graph-flow { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none; }
 .graph-tooltip { z-index: 2; }
+.legend-loop { width: 16px; height: 11px; border: 1px solid rgb(255 255 255 / 22%); border-radius: 4px; background: rgb(255 255 255 / 5%); }
 .legend-role { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 2px #0b0d12, 0 0 0 3px rgb(255 255 255 / 14%); }
 
 .bipartite { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--gutter); margin-top: 12px; }

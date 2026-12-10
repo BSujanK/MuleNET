@@ -43,6 +43,7 @@ export function RingNetwork({
           summary={summary}
           selected={selected}
           onSelect={setSelected}
+          flow
         />
       </section>
       <section className="glow-panel light-iris panel" aria-labelledby="records">
