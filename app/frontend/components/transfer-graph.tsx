@@ -13,7 +13,14 @@ export type GraphNode = Omit<RingNode, "risk" | "label_touch"> & {
   risk: number | null;
   label_touch: number | null;
 };
-export type GraphEdge = Omit<RingEdge, "is_laundering"> & { is_laundering: number | null; currency?: string };
+export type GraphEdge = Omit<RingEdge, "is_laundering" | "amount"> & {
+  amount: number | null;
+  is_laundering: number | null;
+  currency?: string;
+};
+
+export const paidLine = (edge: GraphEdge) =>
+  edge.amount === null ? "Paid: no USD rate" : `Paid ${decimal(edge.amount)}${edge.currency ? ` ${edge.currency}` : ""}`;
 
 const directedLayout: DagreLayoutOptions = {
   name: "dagre", rankDir: "LR", rankSep: 135, nodeSep: 48,
@@ -125,7 +132,7 @@ export function TransferGraph({
             title: `Transfer ${edge.id}`, left, top,
             lines: [
               `${edge.source} → ${edge.target}`, `${timestamp(edge.ts)} UTC`,
-              `Paid ${decimal(edge.amount)}${edge.currency ? ` ${edge.currency}` : ""}`,
+              paidLine(edge),
               edge.prob === null ? "Score unavailable" : `Probability ${percent(edge.prob)}`,
               ...(edge.is_laundering === null ? [] : [edge.is_laundering ? "Known laundering" : "Legitimate"]),
             ],

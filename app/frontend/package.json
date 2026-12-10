@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "next build",
-    "start": "next start"
+    "start": "next start -H localhost"
   },
   "dependencies": {
     "@fontsource/geist-mono": "5.3.1",
