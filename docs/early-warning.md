@@ -137,9 +137,26 @@ Existing routes are unchanged. New routes:
 
 Case rules: `analyst` 1–64 characters; `action` is `status`, `assign`, `note` or `feedback`; `status` is one of `new`,
 `investigating`, `escalated`, `closed_confirmed`, `closed_false_positive`; `label` is `confirmed` or
-`false_positive`; `note` up to 2,000 characters. Events are never updated or deleted. The case file is
+`false_positive`; `note` up to 2,000 characters. `analyst` and `note` are stripped of surrounding whitespace before the
+length check, so a blank value is rejected, and they may not contain control characters (a `note` may contain newlines
+and tabs). Each action carries only its own field: `status` needs `status` and nothing else, `feedback` needs `label`
+and nothing else, `note` and `assign` need `note` and nothing else. Anything else is a 400, so one event can never
+change a case in a way its action does not name. Events are never updated or deleted. The case file is
 `MULENET_CASES` (default `.mulenet/cases.sqlite` under the repo, gitignored); artifacts stay read-only. Only the case
 route accepts POST; every other non-GET request still answers 405. CORS allows GET and POST from the frontend origin.
+
+Ring ids are renumbered on every rebuild, so events are stored under a ring key: the first 16 hex characters of the
+SHA-256 of the ring's `edge_id`s, sorted and joined with commas, computed from `early_ring_edges` at startup. The API
+keeps using ring ids in paths and responses. A case therefore survives a rebuild only for a ring with exactly the same
+edges; a ring that gained or lost an edge starts a new case. A case file written before ring keys existed (a
+`case_events` table without a `ring_key` column) is refused, not migrated; move it aside to start a new history.
+
+The API answers only to the `Host` values in `MULENET_ALLOWED_HOSTS` (comma-separated, default `127.0.0.1,localhost`),
+which stops a web page from reaching it through DNS rebinding; any other host gets 400. A POST body over 16 KiB gets 413
+before it is parsed, and a POST without a `Content-Length` header gets 411. If the case file cannot be opened at startup
+(an unwritable path or a refused old file), the app logs the error and keeps serving; `GET /api/cases/{ring_id}`,
+`POST /api/cases/{ring_id}/events`, `GET /api/early/rings` and `GET /api/early/rings/{ring_id}`, which include case
+state, answer 503 with the error code `cases_unavailable`, and every other route works.
 
 ## 6. Checks
 

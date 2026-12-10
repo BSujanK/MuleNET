@@ -79,7 +79,7 @@ The user is submitting a deep-learning prototype that replicates IBM Research's 
 | `ml/kaggle/calibrate.py` | Calibration kernel: environment build, timing of both models alone and side by side, stop-and-resume test, export checks, and the processed cache as output |
 | `ml/kaggle/train.py` | Training kernel template for one wave: the owner fills in `COMMIT` and `WALL_HOURS` and sets `OWNER`, `JOBS` (model, seed, GPU, target epochs) and `RESUME`; it builds the environment inline and runs one job per GPU |
 | `ml/post/` | Merges run outputs, picks thresholds on val, builds the seed ensemble, scores accounts, extracts rings, joins Patterns, writes the artifacts and `metrics.json` to `--out` and `runs_manifest.json` beside it |
-| `app/backend/` | FastAPI, read-only, DuckDB over the Parquet files in `MULENET_ARTIFACTS` |
+| `app/backend/` | FastAPI, read-only over the artifacts, DuckDB over the Parquet files in `MULENET_ARTIFACTS`. The one write is the append-only case store ([early-warning.md](early-warning.md) §5) |
 | `app/frontend/` | Next.js App Router pages: Overview, Alerts, Accounts, Rings, Model card, and detail pages for a transaction, an account and a ring |
 | `artifacts/fixtures/` | A small synthetic artifact set obeying §3.2, so the app is built before training ends |
 
@@ -100,7 +100,7 @@ The user is submitting a deep-learning prototype that replicates IBM Research's 
 - `patterns.parquet`: `pattern_id int32, type str, edge_id int64`
 - `metrics.json`: per model, `{seeds:[...], f1_mean, f1_std, pr_auc_mean, precision_mean, recall_mean, threshold, threshold_source:"val"}`, plus `f1_no_tail`, `ring_recall_A`, `ring_recall_B`, and a `published` block with cited numbers
 
-**HTTP API** (all GET, JSON, cursor pagination `?limit=<=500&cursor=` on the list routes):
+**HTTP API** (all GET except `POST /api/cases/{ring_id}/events`, which appends to the case store described in [early-warning.md](early-warning.md) §5; JSON, cursor pagination `?limit=<=500&cursor=` on the list routes):
 - `/api/health`
 - `/api/metrics`
 - `/api/overview/series`, `/api/overview/histogram`, `/api/overview/patterns`: the Overview panels. Series and histogram take `model=` (the histogram also `bins=`, the series `bucket=hour`); `patterns` accepts `model=` but always reports the default model, because accounts and rings are built with it
@@ -113,7 +113,7 @@ The user is submitting a deep-learning prototype that replicates IBM Research's 
 - `/api/rings?sort=max_risk|n_accounts&matched=`
 - `/api/rings/{ring_id}`: returns `{ring, nodes:[{id, risk, label_touch, bank}], edges:[{id, source, target, amount, ts, prob, is_laundering}]}`
 
-Errors are `{error: {code, message}}`, with 400, 404, 405 (any non-GET method) or 500.
+Errors are `{error: {code, message}}`, with 400, 404, 405 (any method other than GET, and other than POST on the case-event route) or 500; the case routes add 411, 413 and 503 (early-warning.md §5).
 
 ### 3.3 Data flow
 
@@ -127,7 +127,7 @@ Errors are `{error: {code, message}}`, with 400, 404, 405 (any non-GET method) o
 - **12 h cap reached mid-run:** the last checkpoint and the best-so-far `edge_scores.parquet` are already on disk, because they are written at every eval. Resume by listing the job in `RESUME`, which downloads the earlier run's checkpoints and export from the repo's `wave2-resume` branch and passes them as `train.resume_from` (see §8).
 - **A teammate's run is missing or partial:** `ml/post` uses only runs whose `metrics.json` exists. The seed count in the UI comes from the data, never a constant.
 - **Artifact schema mismatch:** the backend validates columns at start-up and refuses to start, naming the file and column.
-- **Concurrent access:** the API is read-only and DuckDB is opened read-only, so there are no write races.
+- **Concurrent access:** DuckDB is opened read-only, so the artifacts have no write races. The case store is SQLite, appended to by a connection per request, so concurrent appends are all kept.
 
 ### 3.4 Invariants (each becomes a test)
 
@@ -138,7 +138,7 @@ Errors are `{error: {code, message}}`, with 400, 404, 405 (any non-GET method) o
 5. Results with the post-window tail included and excluded are both reported.
 6. Every `edge_id` in `scores`, `ring_edges` and `patterns` exists in `transactions`.
 7. Ring metrics use test-window edges only.
-8. The API never writes, and a fixture-based test covers every endpoint.
+8. The API never writes to the artifacts, and a fixture-based test covers every endpoint. Its only write is appending a case event to the case store.
 
 ### 3.5 Out of scope
 

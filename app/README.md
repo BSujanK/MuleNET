@@ -25,6 +25,7 @@ npm run dev --prefix app/frontend
 | --- | --- | --- |
 | `MULENET_ARTIFACTS` | Directory containing the version 2 Parquet and metrics files | `artifacts/fixtures` |
 | `MULENET_CASES` | SQLite file for early-warning case events; created at startup when the early artifacts are present | `.mulenet/cases.sqlite` |
+| `MULENET_ALLOWED_HOSTS` | Comma-separated `Host` values the API accepts; any other host gets 400. Add the host name if the API is reached by one other than loopback | `127.0.0.1,localhost` |
 | `MULENET_FRONTEND_ORIGIN` | Single browser origin allowed by the API | `http://localhost:3000` |
 | `NEXT_PUBLIC_API_BASE` | API base URL when running the frontend separately | `http://127.0.0.1:8000` |
 
