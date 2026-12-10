@@ -18,7 +18,8 @@ files are present but do not match `ml/early/contract.py`, startup fails and lis
 Where the design leaves a choice, the routes do this. An edge's USD amount is its paid amount times its currency's
 median recv/paid ratio over transfers received in US dollars, computed once at startup; a currency with no such
 transfers has no rate, so its edges have a null `usd` and count as zero in sums. `early/timeline` counts `alerts` over
-every alerted edge up to `at` and lists rings newest first. In a ring detail, each reason's mean value and mean
+every alerted edge up to `at` and lists the rings formed by then, newest `formed_ts` first, as described in
+[docs/early-warning.md](../../docs/early-warning.md) section 5. In a ring detail, each reason's mean value and mean
 contribution are taken over the ring edges that cited it, and reasons are ranked by summed contribution. Edges use the
 keys `from` and `to` with the `bank:account` format of the other routes.
 

@@ -242,6 +242,7 @@ class TimelineRing(BaseModel):
     n_accounts: int
     n_edges: int
     first_alert_ts: int
+    formed_ts: int
     last_ts: int
     usd: float
     max_prob: float

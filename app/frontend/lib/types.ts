@@ -258,6 +258,7 @@ export interface TimelineRing {
   n_accounts: number;
   n_edges: number;
   first_alert_ts: number;
+  formed_ts: number;
   last_ts: number;
   usd: number;
   max_prob: number;
