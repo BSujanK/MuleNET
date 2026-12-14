@@ -11,13 +11,18 @@ import { getMetrics } from "../../../lib/metrics";
 import type { AccountDetail } from "../../../lib/types";
 
 export const metadata: Metadata = { title: "Account detail" };
+const TRANSFERS_PER_PAGE = 50;
 
-export default async function AccountPage({ params }: { params: Promise<{ acct: string }> }) {
+export default async function AccountPage({ params, searchParams }: {
+  params: Promise<{ acct: string }>;
+  searchParams?: Promise<{ page?: string | string[] }>;
+}) {
   const { acct: segment } = await params;
   const acct = decodeURIComponent(segment);
-  const [result, metrics] = await Promise.all([
-    getApi(`/accounts/${encodeURIComponent(acct)}`), getMetrics(),
+  const [result, metrics, query] = await Promise.all([
+    getApi(`/accounts/${encodeURIComponent(acct)}`), getMetrics(), searchParams,
   ]);
+  const page = typeof query?.page === "string" && /^\d+$/.test(query.page) ? Number(query.page) : 1;
   return (
     <>
       <PageHeader title={<>Account <span className="mono">{acct}</span>{result.ok && <CopyButton value={acct} kind="account" />}</>}>
@@ -37,15 +42,21 @@ export default async function AccountPage({ params }: { params: Promise<{ acct: 
             <div><dt>Alert</dt><dd>{result.data.account.alerted_1pct ? "Top 1%" : "None"}</dd></div>
             <div><dt>Detected ring</dt><dd>{result.data.ring ? <RingLink id={result.data.ring.ring_id} /> : "None"}</dd></div>
           </dl>
-          <AccountNetwork detail={result.data} model={metrics.data.default_model} />
+          <AccountNetwork detail={result.data} model={metrics.data.default_model} requestedPage={page} />
         </>
       )}
     </>
   );
 }
 
-function AccountNetwork({ detail, model }: { detail: AccountDetail; model: string }) {
+function AccountNetwork({ detail, model, requestedPage }: { detail: AccountDetail; model: string; requestedPage: number }) {
   const graph = egoGraph(detail, model);
+  const pages = Math.max(1, Math.ceil(detail.edges.length / TRANSFERS_PER_PAGE));
+  const page = Math.min(pages, Math.max(1, requestedPage));
+  const start = (page - 1) * TRANSFERS_PER_PAGE;
+  const edges = detail.edges.slice(start, start + TRANSFERS_PER_PAGE);
+  const accountPath = `/accounts/${encodeURIComponent(detail.account.acct_key)}`;
+  const transferPage = (next: number) => `${accountPath}${next > 1 ? `?page=${next}` : ""}#transfers`;
   return (
     <>
       <section className="glow-panel light-iris panel" aria-labelledby="neighbours">
@@ -62,14 +73,23 @@ function AccountNetwork({ detail, model }: { detail: AccountDetail; model: strin
       <section className="glow-panel light-ember panel" aria-labelledby="transfers">
         <h2 id="transfers">Account transfers</h2>
         <p className="section-note">The probability column uses {modelName(model)}. Expand a scored transfer to see all model scores.</p>
-        {detail.edges.length ? (
+        {pages > 1 && (
+          <nav className="pagination" aria-label="Account transfer pages">
+            <span>Transfers <span className="mono">{count(start + 1)}–{count(start + edges.length)}</span> of <span className="mono">{count(detail.edges.length)}</span></span>
+            <div className="button-group">
+              {page > 1 && <Link href={transferPage(page - 1)} prefetch={false}>Previous</Link>}
+              {page < pages && <Link href={transferPage(page + 1)} prefetch={false}>Next</Link>}
+            </div>
+          </nav>
+        )}
+        {edges.length ? (
           <Table label="Account transfers">
             <thead><tr>
               <th scope="col">Transaction</th><th scope="col">Time (UTC)</th>
               <th scope="col">From</th><th scope="col">To</th><th scope="col" className="numeric">Amount paid</th>
               <th scope="col">Label</th><th scope="col" className="numeric">Probability</th>
             </tr></thead>
-            <tbody>{detail.edges.map((edge) => {
+            <tbody>{edges.map((edge) => {
               const from = `${edge.from_bank}:${edge.from_acct}`;
               const to = `${edge.to_bank}:${edge.to_acct}`;
               const main = edge.scores.find((score) => score.model === model);

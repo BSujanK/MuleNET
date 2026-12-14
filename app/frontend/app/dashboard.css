@@ -1,8 +1,3 @@
-@property --spot { syntax: "<number>"; inherits: true; initial-value: 0; }
-@property --lit { syntax: "<number>"; inherits: true; initial-value: .78; }
-@property --rx { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
-@property --ry { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
-
 :root {
   --gutter: 16px;
   --panel-radius: 20px;
@@ -159,7 +154,6 @@
 .model-switch button[aria-pressed="true"], .model-switch button[aria-pressed="true"]:hover:not(:disabled) { color: var(--inverse); }
 .header-avatar { width: 34px; height: 34px; border-color: var(--ink); background: #111016; font-size: 11px; }
 
-.overview-area { position: relative; }
 .overview-model-note { margin-top: 8px; color: var(--label); font-size: 11px; }
 .overview-grid {
   display: grid;
@@ -300,9 +294,7 @@
   opacity: 0;
 }
 
-.overview-grid { transition: opacity 220ms var(--ease-out), filter 220ms var(--ease-out); }
-.overview-updating { opacity: .42; filter: saturate(.55); pointer-events: none; }
-.overview-skeleton { position: absolute; inset: 0; }
+.overview-updating { opacity: .72; }
 .skeleton-rows { display: grid; width: 100%; gap: 6px; }
 .skeleton-rows > span {
   display: flex;
@@ -317,7 +309,6 @@
 .skeleton-rows i { display: block; height: 8px; width: 38%; border-radius: 999px; background: #ffffff24; }
 .skeleton-rows i:first-child { width: 18px; height: 18px; }
 .skeleton-rows i:last-child { width: 16%; margin-left: auto; }
-.activity-panel .skeleton-rows > span { min-height: var(--activity-height); }
 .status-loading { display: grid; justify-content: stretch; }
 .toast-region { position: fixed; z-index: 4; inset: auto 0 26px; display: grid; justify-items: center; pointer-events: none; }
 .model-toast {
@@ -366,7 +357,7 @@ button.copy-button {
 .progress-spinner { display: block; width: 13px; height: 13px; border: 1.5px solid var(--label); border-right-color: transparent; border-radius: 50%; }
 .graph-frame { background: radial-gradient(ellipse at 50% 100%, #24183d, #09080d 75%); }
 
-@keyframes rise-in { from { translate: 0 8px; filter: blur(4px); opacity: 0; } to { translate: none; filter: none; opacity: 1; } }
+@keyframes rise-in { from { translate: 0 4px; opacity: 0; } to { translate: none; opacity: 1; } }
 @keyframes line-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes area-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes dot-pop { from { opacity: 0; transform: scale(.25); } to { opacity: 1; transform: scale(1); } }
@@ -386,17 +377,8 @@ button.copy-button {
 
 @media (prefers-reduced-motion: no-preference) {
   .nav-pill, .model-pill { transition: transform 280ms var(--ease-out); }
-  button, .header-model, .rail nav a { transition: scale 300ms var(--ease-out), background-color 150ms; }
-  button:active:not(:disabled), .header-model:active, .rail nav a:active { scale: .97; transition-duration: 90ms; }
-  .overview-panel, .workspace > .panel, .workspace > .table-layout { animation: rise-in 500ms var(--ease-out) both; }
-  .overview-skeleton .overview-panel { animation: none; }
-  .recall-panel { animation-delay: 60ms; }
-  .activity-panel { animation-delay: 120ms; }
-  .alerted-panel { animation-delay: 180ms; }
-  .patterns-panel { animation-delay: 240ms; }
-  .workspace > .panel:nth-of-type(2) { animation-delay: 60ms; }
-  .workspace > .panel:nth-of-type(3) { animation-delay: 120ms; }
-  .workspace > .panel:nth-of-type(n + 4) { animation-delay: 180ms; }
+  button, .header-model, .rail nav a { transition: background-color 120ms; }
+  .overview-panel { animation: area-in 180ms var(--ease-out) both; }
   .number-motion { display: inline; }
   .number-final { display: none; }
   .rolling-digit > span { animation: rolling-digit 390ms var(--ease-out) both; }
@@ -407,22 +389,12 @@ button.copy-button {
   .gauge-fill { animation: gauge-sweep 1200ms 60ms linear(0, .344, .590, .760, .870, .938, .974, .992, .998, 1, 1) both; }
   .histogram-track i { animation: scale-bars 550ms calc(180ms + var(--i) * 50ms) var(--ease-out) both; transition: height 650ms calc(var(--i) * 40ms) var(--ease-out), filter 200ms; }
   .pattern-track i { animation: scale-track 620ms calc(240ms + var(--i) * 80ms) var(--ease-out) both; transition: width 650ms calc(var(--i) * 60ms) var(--ease-out), filter 200ms; }
-  .overview-skeleton { animation: area-in 220ms 380ms var(--ease-out) both; }
-  .workspace .glow-panel { transition: --rx 520ms var(--ease-out), --ry 520ms var(--ease-out), --spot 350ms var(--ease-out), --lit 450ms var(--ease-out); }
-  .series-guide, .series-dot, .series-tip { transition: left 110ms var(--ease-out), top 110ms var(--ease-out); }
-  .series-scrub { animation: area-in 160ms var(--ease-out) both; }
   .histogram-count { transition: opacity 180ms var(--ease-out), translate 220ms var(--ease-out), bottom 650ms var(--ease-out); }
   .activity-exit { animation: replay-exit 430ms var(--ease-out) both; }
   .replay-pill:not([aria-pressed="true"]):not(:disabled) i { animation: breathe 3s ease-in-out infinite; }
   .search-results { animation: drop-results 200ms var(--ease-out) both; }
   .search-hint { animation: shake 320ms both; }
   .skeleton-rows i { background: linear-gradient(90deg, #ffffff16, #ffffff30, #ffffff16) 120% 0 / 240% 100%; animation: shimmer 1200ms linear infinite; }
-  tbody tr { animation: rise-in 500ms var(--ease-out) both; }
-  tbody tr:nth-child(2) { animation-delay: 60ms; }
-  tbody tr:nth-child(3) { animation-delay: 120ms; }
-  tbody tr:nth-child(4) { animation-delay: 180ms; }
-  tbody tr:nth-child(5) { animation-delay: 240ms; }
-  tbody tr:nth-child(n + 6) { animation-delay: 300ms; }
   .model-toast { animation: toast 3000ms var(--ease-out) both; }
   .model-toast circle:last-child { stroke-dasharray: 1; animation: toast-ring 3s linear both; }
   .draw-tick { stroke-dasharray: 1; animation: draw-tick 270ms var(--ease-out) both; }
@@ -477,14 +449,17 @@ button.copy-button {
   .header-avatar { margin-left: auto; }
 }
 
-/* Pointer light, tilt and chart scrubbing. */
-.workspace .glow-panel { transition: --spot 350ms var(--ease-out), --lit 450ms var(--ease-out); }
-.workspace .glow-panel.tilting { transform: perspective(1100px) rotateX(var(--rx)) rotateY(var(--ry)); }
+/* Chart interaction. */
 .gauge-fill { transition: filter 400ms var(--ease-out); }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .workspace :is(.overview-panel, .inline-facts.glow-panel) {
+    transition: transform 200ms var(--ease-out);
+  }
+  .workspace :is(.overview-panel, .inline-facts.glow-panel):hover {
+    transform: perspective(1400px) rotateX(1deg) rotateY(-1deg);
+  }
+}
 @media (hover: hover) and (pointer: fine) {
-  .workspace .glow-panel:hover { --spot: 1; }
-  .overview-panel:hover { --lit: .96; }
-  .activity-panel:hover { --lit: .72; }
   .recall-panel:hover .gauge-fill { filter: drop-shadow(0 0 10px #34dfa3c8); }
   .histogram li:hover .histogram-track i { filter: drop-shadow(0 0 9px #ffe5cfd0) brightness(1.04); }
   .histogram li:hover .histogram-count { opacity: 1; translate: -50% 0; }
@@ -576,25 +551,18 @@ button.copy-button {
   .shell { zoom: var(--z, 1); }
 }
 
-/* The page lives inside the rail's height: rail and workspace share one window-tall frame, and long pages
-   scroll inside the workspace while the rail stays put. */
+/* Use the document's scroll for navigation and history, with the rail pinned on wide screens. */
 @media (min-width: 900px) {
   .shell {
     grid-template-columns: clamp(176px, 11.5vw, 214px) minmax(0, 1fr);
-    height: calc(100dvh / var(--z, 1));
-    min-height: 0;
-    padding-bottom: 0;
+    min-height: calc(100dvh / var(--z, 1));
   }
-  .rail { position: relative; top: auto; align-self: start; height: calc(100% - var(--edge-space)); min-height: 0; overflow-y: auto; padding: 20px 12px 14px; }
-  .workspace {
-    height: 100%;
+  .rail {
+    top: var(--edge-space);
+    height: calc(100dvh / var(--z, 1) - 2 * var(--edge-space));
     min-height: 0;
     overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: #ffffff2a transparent;
-    margin: 0 calc(-1 * var(--edge-space)) 0 -12px;
-    padding: 0 var(--edge-space) var(--edge-space) 12px;
+    padding: 20px 12px 14px;
   }
   .brand { margin: 0 6px 26px; font-size: 19px; }
   .rail-profile, .rail-profile small { font-size: 10px; }
@@ -684,14 +652,42 @@ textarea {
   background: radial-gradient(90% 70% at 50% 0%, rgb(61 214 163 / 8%), transparent 62%), #060a09;
 }
 .ring-graph { display: block; width: 100%; height: clamp(360px, 58vh, 620px); }
+.ring-graph:not([viewBox]) { visibility: hidden; }
+.ring-tooltip {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  visibility: hidden;
+  width: min(14.5rem, calc(100% - 20px));
+  padding: 8px 10px;
+  border: 1px solid #e0e6e2;
+  border-radius: 10px;
+  background: var(--ink);
+  color: #18211e;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 30%);
+  font: 400 11px/1.4 var(--font-sans), sans-serif;
+  overflow-wrap: anywhere;
+}
+.ring-transfer-tooltip { width: min(17rem, calc(100% - 20px)); }
+.ring-tooltip-header { display: grid; gap: 2px; padding-bottom: 5px; border-bottom: 1px solid #dfe5e1; }
+.ring-tooltip-header > strong { font-size: 13px; font-weight: 600; }
+.ring-tooltip-role { display: flex; align-items: center; gap: 6px; color: #4c5b54; }
+.ring-tooltip-role i { flex: 0 0 8px; height: 8px; border: 1px solid #53675c; border-radius: 50%; }
+.ring-tooltip-details { display: grid; gap: 2px; margin: 5px 0 0; }
+.ring-tooltip-details > div { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); gap: 8px; }
+.ring-tooltip-details dt { color: #4c5b54; }
+.ring-tooltip-details dd { margin: 0; text-align: right; font-weight: 500; }
+.ring-tooltip-route { margin-top: 3px; }
+.ring-tooltip-footer { display: grid; gap: 2px; margin-top: 5px; padding-top: 5px; border-top: 1px solid #dfe5e1; color: #4c5b54; }
+.ring-tooltip-flag { color: #9d352e; font-weight: 600; }
 .ring-ground { cursor: grab; touch-action: pan-y; }
 .ring-ground:active { cursor: grabbing; }
 .ring-dot { fill: rgb(150 255 210 / 10%); }
 .ring-loop { fill: rgb(200 255 230 / 3%); stroke: rgb(170 255 215 / 15%); stroke-width: 1; vector-effect: non-scaling-stroke; transition: opacity 160ms; }
 .ring-graph .faded { opacity: 0.12; }
-.ring-glow path { fill: none; stroke-linecap: round; transition: opacity 160ms; }
 .ring-cables > g { transition: opacity 160ms; }
-.ring-cable { fill: none; stroke-linecap: round; }
+.ring-cable, .ring-cable-halo { fill: none; stroke-linecap: round; }
+.ring-cable-halo { opacity: .26; pointer-events: none; }
 .ring-hit { fill: none; stroke: transparent; stroke-width: 10; pointer-events: stroke; cursor: help; }
 .ring-node { cursor: pointer; transition: opacity 160ms; }
 .ring-glass { stroke-width: 1.2; stroke-opacity: 0.9; }
@@ -701,6 +697,7 @@ textarea {
 .ring-flood.on { opacity: 0.92; }
 .ring-shine { fill: #ffffff; opacity: 0.35; pointer-events: none; }
 .ring-flash { fill: none; stroke-width: 2; opacity: 0; pointer-events: none; transform-box: fill-box; transform-origin: center; }
+.ring-pulses { pointer-events: none; }
 .ring-pulse { fill: none; stroke: #b5ffdc; stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 5 95; stroke-dashoffset: 100; opacity: 0; }
 .ring-pulse.halo { stroke: #3dd6a3; stroke-width: 7; }
 .ring-labels { pointer-events: none; }
@@ -712,21 +709,19 @@ textarea {
 .ring-labels .ring-count { font-family: var(--font-mono), monospace; fill: #7fd9b0; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .ring-cable { stroke-dasharray: 100; animation: cable-draw 900ms cubic-bezier(0.2, 0.7, 0.2, 1) var(--delay) both; }
-  .ring-arrow { animation: ring-fade 300ms ease-out calc(var(--delay) + 650ms) both; }
-  .ring-body { transform-box: fill-box; transform-origin: center; animation: node-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) var(--delay) both; }
-  .ring-flash { animation: ring-flash 700ms ease-out both; }
+  .ring-graph[viewBox] { animation: ring-enter 240ms var(--ease-out); }
+  .ring-flash { animation: ring-flash 360ms ease-out both; }
   .ring-pulse { opacity: 1; animation: ring-pulse 1.8s linear var(--delay) infinite; }
-  .ring-pulse.halo { opacity: 0.8; }
+  .ring-pulse.halo { opacity: .28; }
 }
-@keyframes cable-draw { from { stroke-dashoffset: 100; } }
-@keyframes ring-fade { from { opacity: 0; } }
-@keyframes node-in { from { opacity: 0; transform: scale(0.4); } }
+@keyframes ring-enter { from { opacity: .2; } }
 @keyframes ring-flash { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(2.8); } }
 @keyframes ring-pulse { to { stroke-dashoffset: 0; } }
 
 .bipartite { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--gutter); margin-top: 12px; }
-.record-column { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; }
+.record-column { min-width: 0; }
+.record-column > .pagination { margin: 0 4px 8px; }
+#transfers { scroll-margin-top: var(--gutter); }
 .record-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; padding: 0 4px 10px; font-size: 12px; }
 .record-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
 .record-head h3 .mono { margin-left: 4px; color: var(--secondary); font-weight: 400; }
@@ -736,13 +731,9 @@ textarea {
   display: grid;
   align-content: start;
   gap: 8px;
-  max-height: 640px;
   margin: 0;
   padding: 2px 6px 2px 2px;
-  overflow-y: auto;
   list-style: none;
-  scrollbar-width: thin;
-  scrollbar-color: rgb(255 255 255 / 18%) transparent;
 }
 .record-card {
   --tint: 138 107 255;
@@ -824,7 +815,6 @@ textarea {
 
 @media (max-width: 899px) {
   .bipartite { grid-template-columns: minmax(0, 1fr); }
-  .record-list { max-height: 480px; }
 }
 
 /* Form controls: labels start where the text inside their control starts. */

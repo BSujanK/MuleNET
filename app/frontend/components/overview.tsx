@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { count, decimal, modelName, percent, timestamp } from "../lib/format";
 import { getOverview, type OverviewResult } from "../lib/overview-api";
 import type { Metrics, OverviewPatterns, OverviewSeries, ProbabilityBin, ScoredTransaction } from "../lib/types";
 import { useDashboard } from "./dashboard-shell";
-import { SkeletonRows, Status } from "./ui";
+import { Status } from "./ui";
 
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const compactDollars = new Intl.NumberFormat("en-US", {
@@ -98,22 +98,34 @@ function seriesPaths({ primary, secondary }: SeriesShape) {
 
 function TransferSeries({ data }: { data: OverviewSeries }) {
   const rows = data.items;
-  const max = rows.reduce((largest, row) => Math.max(largest, row.flagged, row.laundering), 1);
-  const points = (key: "flagged" | "laundering"): Point[] => rows.map((row, index) => [
-    7 + index * (chartWidth - 14) / Math.max(1, rows.length - 1),
-    chartBaseline - row[key] / max * (chartBaseline - 12),
-  ]);
-  const shape: SeriesShape = { primary: points("flagged"), secondary: points("laundering") };
+  const chart = useMemo(() => {
+    if (!rows.length) return null;
+    const max = rows.reduce((largest, row) => Math.max(largest, row.flagged, row.laundering), 1);
+    const points = (key: "flagged" | "laundering"): Point[] => rows.map((row, index) => [
+      7 + index * (chartWidth - 14) / Math.max(1, rows.length - 1),
+      chartBaseline - row[key] / max * (chartBaseline - 12),
+    ]);
+    const shape: SeriesShape = { primary: points("flagged"), secondary: points("laundering") };
+    const tickCount = Math.min(7, rows.length);
+    const ticks = Array.from({ length: tickCount }, (_, index) =>
+      rows[Math.round(index * (rows.length - 1) / Math.max(1, tickCount - 1))],
+    );
+    return { shape, paths: seriesPaths(shape), ticks };
+  }, [rows]);
   const shown = useRef<SeriesShape | null>(null);
   const primaryRef = useRef<SVGPathElement>(null);
   const secondaryRef = useRef<SVGPathElement>(null);
   const areaRef = useRef<SVGPathElement>(null);
   const endRef = useRef<SVGGElement>(null);
-  const [scrub, setScrub] = useState<number | null>(null);
+  const [scrub, setScrub] = useState<{ rows: OverviewSeries["items"]; index: number } | null>(null);
 
   // Morph from the shape on screen to the new one, so a model switch reshapes the chart instead of redrawing it.
   useLayoutEffect(() => {
-    if (!rows.length) return;
+    if (!chart) {
+      shown.current = null;
+      return;
+    }
+    const { shape } = chart;
     const from = shown.current;
     const write = (next: SeriesShape) => {
       const paths = seriesPaths(next);
@@ -122,39 +134,35 @@ function TransferSeries({ data }: { data: OverviewSeries }) {
       areaRef.current?.setAttribute("d", paths.area);
       endRef.current?.setAttribute("transform", paths.end);
     };
-    if (!from || from.primary.length !== shape.primary.length || matchMedia(motionQuery).matches) {
+    if (!from || from === shape || from.primary.length !== shape.primary.length || matchMedia(motionQuery).matches) {
       shown.current = shape;
       return;
     }
     const mix = (a: Point[], b: Point[], t: number): Point[] => b.map(([x, y], i) => [x, a[i][1] + (y - a[i][1]) * t]);
     let frame: number;
     const starts = performance.now();
-    function render(time: number) {
-      const progress = Math.min(1, (time - starts) / 650);
+    const render = (time: number) => {
+      const progress = Math.min(1, (time - starts) / 300);
       const t = 1 - (1 - progress) ** 4;
-      shown.current = { primary: mix(from!.primary, shape.primary, t), secondary: mix(from!.secondary, shape.secondary, t) };
+      shown.current = progress === 1 ? shape : { primary: mix(from.primary, shape.primary, t), secondary: mix(from.secondary, shape.secondary, t) };
       write(shown.current);
       if (progress < 1) frame = requestAnimationFrame(render);
-    }
+    };
     render(starts);
-    frame = requestAnimationFrame(render);
     return () => cancelAnimationFrame(frame);
-    // The shape is derived from data; rerunning on data alone keeps the morph from restarting on hover renders.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data]);
+  }, [chart]);
 
-  if (!rows.length) return <p className="overview-empty">No test transfers.</p>;
-  const paths = seriesPaths(shape);
-  const ticks = Array.from({ length: Math.min(7, rows.length) }, (_, index) =>
-    rows[Math.round(index * (rows.length - 1) / Math.max(1, Math.min(7, rows.length) - 1))],
-  );
-  const scrubRow = scrub === null ? null : rows[scrub];
-  const scrubX = scrub === null ? 0 : shape.primary[scrub][0] / chartWidth * 100;
-  const scrubY = scrub === null ? 0 : shape.primary[scrub][1] / chartHeight * 100;
+  if (!chart) return <p className="overview-empty">No test transfers.</p>;
+  const { shape, paths, ticks } = chart;
+  const index = scrub?.rows === rows ? scrub.index : null;
+  const scrubRow = index === null ? null : rows[index];
+  const scrubX = index === null ? 0 : shape.primary[index][0] / chartWidth * 100;
+  const scrubY = index === null ? 0 : shape.primary[index][1] / chartHeight * 100;
   function track(event: PointerEvent<SVGSVGElement>) {
     const box = event.currentTarget.getBoundingClientRect();
     const x = (event.clientX - box.left) / box.width * chartWidth;
-    setScrub(Math.max(0, Math.min(rows.length - 1, Math.round((x - 7) / (chartWidth - 14) * (rows.length - 1)))));
+    const index = Math.max(0, Math.min(rows.length - 1, Math.round((x - 7) / (chartWidth - 14) * (rows.length - 1))));
+    setScrub((previous) => previous?.rows === rows && previous.index === index ? previous : { rows, index });
   }
   return (
     <figure className="transfer-series">
@@ -439,16 +447,7 @@ export function OverviewPanels({ metrics, initial }: { metrics: Metrics; initial
       {!loading && loaded.model !== patterns.model && (
         <p className="overview-model-note">Account and ring metrics use the default model, {artifactModel}.</p>
       )}
-      {loading && <div className="overview-skeleton" role="status">
-        <span className="sr-only">Loading {modelName(model)} Overview…</span>
-        <div className="overview-grid" aria-hidden="true">
-          {["volume", "recall", "activity", "alerted", "patterns"].map((panel, index) => (
-            <div className={`glow-panel light-${["cobalt", "emerald", "coral", "ember", "iris"][index]} overview-panel ${panel}-panel`} key={panel}>
-              <SkeletonRows rows={panel === "activity" ? 8 : 3} />
-            </div>
-          ))}
-        </div>
-      </div>}
+      {loading && <p className="overview-model-note" role="status">Loading {modelName(model)} Overview…</p>}
     </div>
   );
 }

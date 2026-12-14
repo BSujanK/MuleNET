@@ -324,7 +324,11 @@ def test_ring_detail_is_consistent_with_the_fixtures(client):
     }
     watchlist = sorted((r for r in rows("early_watchlist") if r["ring_id"] == ring_id), key=lambda r: r["rank"])
     assert watchlist
-    assert detail["watchlist"] == [{k: v for k, v in r.items() if k != "ring_id"} for r in watchlist]
+    profiles = {r["acct_key"] for r in rows("accounts")}
+    assert detail["watchlist"] == [
+        {**{k: v for k, v in r.items() if k != "ring_id"}, "has_profile": r["acct_key"] in profiles}
+        for r in watchlist
+    ]
     assert detail["case"] == {"ring_id": ring_id, "status": "new", "assignee": None, "label": None, "events": []}
 
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { modelName } from "../lib/format";
 import { useFitSelects } from "./select-sizer";
 
@@ -14,7 +14,11 @@ export function AlertFilters({
 }) {
   const fitSelects = useFitSelects<HTMLFormElement>();
   const [submitted, setSubmitted] = useState(false);
+  const probabilityTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const lastApplied = useRef<string | undefined>(undefined);
   const phase = !submitted ? "idle" : pending ? "loading" : succeeded ? "done" : "idle";
+
+  useEffect(() => () => clearTimeout(probabilityTimer.current), []);
 
   useEffect(() => {
     if (!submitted || pending) return;
@@ -22,21 +26,39 @@ export function AlertFilters({
     return () => clearTimeout(timer);
   }, [pending, submitted, succeeded]);
 
-  function apply(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (phase === "loading") return;
-    const form = new FormData(event.currentTarget);
+  function apply(form: HTMLFormElement, automatic: boolean) {
+    if (!form.checkValidity()) return;
     const filters: Record<string, string> = {};
-    for (const [field, value] of form) {
+    for (const [field, value] of new FormData(form)) {
       if (typeof value !== "string" || value === "") continue;
       filters[field] = field === "min_prob" ? String(Number(value) / 100) : value;
     }
-    setSubmitted(true);
+    const key = new URLSearchParams(filters).toString();
+    if (lastApplied.current === key && (automatic || pending)) return;
+    lastApplied.current = key;
+    if (!automatic) setSubmitted(true);
     onApply(filters);
   }
 
+  function change(event: ChangeEvent<HTMLFormElement>) {
+    const form = event.currentTarget;
+    clearTimeout(probabilityTimer.current);
+    if (event.target instanceof HTMLInputElement && event.target.name === "min_prob") {
+      probabilityTimer.current = setTimeout(() => apply(form, true), 250);
+    } else {
+      apply(form, true);
+    }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (phase === "loading") return;
+    clearTimeout(probabilityTimer.current);
+    apply(event.currentTarget, false);
+  }
+
   return (
-    <form className="filters" onSubmit={apply} aria-label="Alert filters" ref={fitSelects}>
+    <form className="filters" onChange={change} onSubmit={submit} aria-label="Alert filters" ref={fitSelects}>
       <label>Model
         <select name="model" defaultValue={defaultModel}>
           {models.map((model) => <option key={model} value={model}>{modelName(model)}</option>)}

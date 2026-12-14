@@ -320,6 +320,7 @@ class WatchlistAccount(BaseModel):
     score: float
     links: int
     in_pattern: int
+    has_profile: bool
 
 
 class MatchedPattern(BaseModel):

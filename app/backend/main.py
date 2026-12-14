@@ -649,7 +649,9 @@ def early_ring(ring_id: int, store: Db, early: EarlyArtifacts, cases: Cases):
     for reason in reasons:
         reason["label"] = early.labels[reason["feature"]]
     watchlist = store.rows("""
-        SELECT rank, acct_key, score, links, in_pattern FROM early_watchlist WHERE ring_id = ? ORDER BY rank
+        SELECT w.rank, w.acct_key, w.score, w.links, w.in_pattern, a.acct_key IS NOT NULL AS has_profile
+        FROM early_watchlist w LEFT JOIN accounts a ON a.acct_key = w.acct_key
+        WHERE w.ring_id = ? ORDER BY w.rank
     """, [ring_id])
     matched = None
     if ring["matched_pattern_id"] is not None:

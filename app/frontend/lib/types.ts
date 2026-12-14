@@ -337,7 +337,7 @@ export interface EarlyRingDetail {
   edges: EarlyRingEdge[];
   growth: { ts: number; accounts: number; usd: number }[];
   reasons: EarlyReason[];
-  watchlist: { rank: number; acct_key: string; score: number; links: number; in_pattern: number }[];
+  watchlist: { rank: number; acct_key: string; score: number; links: number; in_pattern: number; has_profile?: boolean }[];
   matched_pattern: { id: number; type: string; overlap: number | null } | null;
   narrative: string;
   case: CaseRecord;

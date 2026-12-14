@@ -1,15 +1,18 @@
 "use client";
 
 import { type CSSProperties, type PointerEvent, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { count } from "../lib/format";
+import { count, percent } from "../lib/format";
 import { columns, roles, type Role, type Side } from "./ring-layout";
-import { accountLines, edgeRgb, type GraphEdge, type GraphNode, hex, type Pair, pairs, pairTip, ROLES } from "./transfer-graph";
+import { edgeRgb, type GraphEdge, type GraphNode, hex, type Pair, pairDetails, pairs, ROLES } from "./transfer-graph";
 import { Status } from "./ui";
 
 type Point = { x: number; y: number };
 type Box = { x: number; y: number; w: number; h: number };
 type Camera = { x: number; y: number; w: number };
-type Tip = { title: string; lines: string[]; left: number; top: number };
+type TipContent =
+  | { kind: "account"; node: GraphNode; role: Role; transfers: number; selfTransfers: number }
+  | { kind: "transfer"; pair: Pair };
+type Tip = { anchor: Point; content: TipContent };
 
 const HUBS = 6;
 /** Below this frame width only the three busiest accounts are named, so their labels do not collide. */
@@ -18,7 +21,7 @@ const NAMED_NEIGHBOURS = 8;
 const PAD = 36;
 /** The camera never zooms in further than this many times the fitted view. */
 const CLOSEST = 2.6;
-const FLIGHT = 700;
+const FLIGHT = 360;
 const CHAR = 6.6;
 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
@@ -71,17 +74,150 @@ function cable(a: Point, b: Point, rb: number, across: boolean, bend: number, mi
   };
 }
 
-function Label({ at, side, text, strong }: { at: Point; side: Side; text: string; strong?: boolean }) {
+function Label({ at, side, text, strong, protect }: { at: Point; side: Side; text: string; strong?: boolean; protect?: boolean }) {
   const w = text.length * CHAR + 10;
   const x = side === "left" ? -(w + 5) : side === "right" ? 5 : -w / 2;
   const y = side === "top" ? -21 : side === "bottom" ? 5 : -8;
   return (
-    <g transform={`translate(${at.x.toFixed(1)} ${at.y.toFixed(1)})`} className="ring-label">
+    <g transform={`translate(${at.x.toFixed(1)} ${at.y.toFixed(1)})`} className="ring-label" data-tooltip-account={protect ? text : undefined}>
       <g className="ring-scaled">
         <rect x={x} y={y} width={w} height={16} rx={5} className={strong ? "ring-chip strong" : "ring-chip"} />
         <text x={x + 5} y={y + 11.5}>{text}</text>
       </g>
     </g>
+  );
+}
+
+function tipOffset(anchor: number, frameLength: number, cardLength: number) {
+  const inset = 10;
+  const gap = 14;
+  const limit = frameLength - cardLength - inset;
+  const after = anchor + gap;
+  const before = anchor - gap - cardLength;
+  return Math.max(inset, Math.min(after <= limit ? after : before, limit));
+}
+
+function overlap(a: Box, b: Box) {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return Math.max(0, w) * Math.max(0, h);
+}
+
+function accountTipPosition(frame: HTMLElement, account: string, card: Box) {
+  const frameRect = frame.getBoundingClientRect();
+  const scale = frameRect.width && frame.offsetWidth ? frameRect.width / frame.offsetWidth : 1;
+  const origin = { x: frameRect.left + frame.clientLeft * scale, y: frameRect.top + frame.clientTop * scale };
+  const focus: Box[] = [];
+  const neighbours: Box[] = [];
+  const otherLabels: Box[] = [];
+  for (const element of frame.querySelectorAll<SVGElement>("[data-tooltip-account], .ring-label, .ring-heading")) {
+    const rect = element.getBoundingClientRect();
+    if (!rect.width || !rect.height) continue;
+    const id = element.dataset.tooltipAccount;
+    const group = id === account ? focus : id ? neighbours : otherLabels;
+    group.push({ x: (rect.left - origin.x) / scale, y: (rect.top - origin.y) / scale, w: rect.width / scale, h: rect.height / scale });
+  }
+  if (!focus.length) return card;
+
+  const left = Math.min(...focus.map((box) => box.x));
+  const right = Math.max(...focus.map((box) => box.x + box.w));
+  const top = Math.min(...focus.map((box) => box.y));
+  const bottom = Math.max(...focus.map((box) => box.y + box.h));
+  const centerX = (left + right - card.w) / 2;
+  const centerY = (top + bottom - card.h) / 2;
+  const inset = 10;
+  const gap = 12;
+  const maxX = Math.max(inset, frame.clientWidth - card.w - inset);
+  const maxY = Math.max(inset, frame.clientHeight - card.h - inset);
+  const xs = [centerX, centerX - card.w / 2, centerX + card.w / 2];
+  const ys = [centerY, centerY - card.h / 2, centerY + card.h / 2];
+  const options = [
+    ...ys.flatMap((y) => [[right + gap, y], [left - card.w - gap, y]]),
+    ...xs.flatMap((x) => [[x, bottom + gap], [x, top - card.h - gap]]),
+    [inset, inset], [maxX, inset], [inset, maxY], [maxX, maxY],
+  ].map(([x, y]) => ({ ...card, x: Math.max(inset, Math.min(maxX, x)), y: Math.max(inset, Math.min(maxY, y)) }));
+  const clear = options.filter((option) => focus.every((box) => !overlap(option, box)));
+  const viewport = { x: -origin.x / scale, y: -origin.y / scale, w: window.innerWidth / scale, h: window.innerHeight / scale };
+  const placements = clear.length ? clear : options;
+  const area = card.w * card.h;
+  const visible = placements.filter((option) => overlap(option, viewport) >= area - 0.5);
+  const candidates = visible.length ? visible : placements;
+  const clearNeighbours = candidates.filter((option) => neighbours.every((box) => !overlap(option, box)));
+  const cost = (option: Box) => {
+    const outside = area - overlap(option, viewport);
+    const covered = neighbours.reduce((total, box) => total + overlap(option, box), 0);
+    const labels = otherLabels.reduce((total, box) => total + overlap(option, box), 0);
+    return outside * (neighbours.length + 1) + covered + labels / 8 + Math.hypot(option.x - centerX, option.y - centerY);
+  };
+  return (clearNeighbours.length ? clearNeighbours : candidates).reduce((best, option) => cost(option) < cost(best) ? option : best);
+}
+
+function RingTooltip({ tip, size, selected, selectable }: {
+  tip: Tip; size: { w: number; h: number }; selected: string | null; selectable: boolean;
+}) {
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = card.current;
+    const frame = element?.parentElement;
+    if (!element || !frame) return;
+    const w = element.offsetWidth;
+    const h = element.offsetHeight;
+    const cardBox = { x: tipOffset(tip.anchor.x, frame.clientWidth, w), y: tipOffset(tip.anchor.y, frame.clientHeight, h), w, h };
+    const position = tip.content.kind === "account" ? accountTipPosition(frame, tip.content.node.id, cardBox) : cardBox;
+    element.style.left = `${position.x}px`;
+    element.style.top = `${position.y}px`;
+    element.style.visibility = "visible";
+  }, [tip, size, selected, selectable]);
+
+  const { content } = tip;
+  if (content.kind === "account") {
+    const { node, role, transfers, selfTransfers } = content;
+    const linkedToLaundering = Boolean(node.label_touch);
+    return (
+      <div className="ring-tooltip" role="tooltip" ref={card}>
+        <div className="ring-tooltip-header">
+          <strong className="mono">{node.id}</strong>
+          <span className="ring-tooltip-role">
+            <i style={{ backgroundColor: hex(ROLES[role].rgb) }} aria-hidden="true" />
+            {ROLES[role].label}
+          </span>
+        </div>
+        <dl className="ring-tooltip-details">
+          <div><dt>Risk</dt><dd className="mono">{node.risk === null ? "Unavailable" : percent(node.risk)}</dd></div>
+          <div><dt>Bank</dt><dd className="mono">{node.bank}</dd></div>
+          <div><dt>Transfers in ring</dt><dd className="mono">{count(transfers)}</dd></div>
+          {selfTransfers > 0 && <div><dt>Self-transfers</dt><dd>{count(selfTransfers)} · hidden in graph</dd></div>}
+        </dl>
+        {(linkedToLaundering || selectable) && (
+          <div className="ring-tooltip-footer">
+            {linkedToLaundering && <span className="ring-tooltip-flag">Linked to known laundering</span>}
+            {selectable && <span>{selected === node.id ? "Click to clear filter" : "Click to filter transfers"}</span>}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const { pair } = content;
+  const details = pairDetails(pair);
+  const single = pair.transfers.length === 1;
+  return (
+    <div className="ring-tooltip ring-transfer-tooltip" role="tooltip" ref={card}>
+      <div className="ring-tooltip-header">
+        <strong>{details.title}</strong>
+        <dl className="ring-tooltip-details ring-tooltip-route">
+          <div><dt>From</dt><dd className="mono">{pair.source}</dd></div>
+          <div><dt>To</dt><dd className="mono">{pair.target}</dd></div>
+        </dl>
+      </div>
+      <dl className="ring-tooltip-details">
+        <div><dt>{single ? "Time (UTC)" : "First transfer (UTC)"}</dt><dd className="mono">{details.start}</dd></div>
+        {details.end && <div><dt>Last transfer (UTC)</dt><dd className="mono">{details.end}</dd></div>}
+        <div><dt>{single ? "Paid" : "Total paid"}</dt><dd className="mono">{details.paid ?? (single ? "No USD rate" : "Missing USD rates")}</dd></div>
+        <div><dt>{details.probabilityLabel}</dt><dd className="mono">{details.probability ?? "Unavailable"}</dd></div>
+      </dl>
+      {details.status && <div className={`ring-tooltip-footer${pair.known ? " ring-tooltip-flag" : ""}`}>{details.status}</div>}
+    </div>
   );
 }
 
@@ -96,7 +232,7 @@ export function RingGraph({
   const svg = useRef<SVGSVGElement>(null);
   const camera = useRef<Camera>({ x: 0, y: 0, w: 1 });
   const flight = useRef(0);
-  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const drag = useRef<{ x: number; y: number; scale: number; moved: boolean } | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [hover, setHover] = useState<string | null>(null);
   const [tip, setTip] = useState<Tip | null>(null);
@@ -114,7 +250,11 @@ export function RingGraph({
   useEffect(() => {
     const element = frame.current;
     if (!element) return;
-    const observer = new ResizeObserver(() => setSize({ w: element.clientWidth, h: element.clientHeight }));
+    const observer = new ResizeObserver(() => {
+      const w = element.clientWidth;
+      const h = element.clientHeight;
+      setSize((previous) => previous.w === w && previous.h === h ? previous : { w, h });
+    });
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
@@ -209,16 +349,17 @@ export function RingGraph({
 
   const fly = (to: Camera, duration = FLIGHT) => {
     cancelAnimationFrame(flight.current);
-    if (still || duration === 0) {
+    flight.current = 0;
+    const from = camera.current;
+    if (still || duration === 0 || (from.x === to.x && from.y === to.y && from.w === to.w)) {
       apply(to);
       return;
     }
-    const from = { ...camera.current };
     const start = performance.now();
     const step = (time: number) => {
       const t = ease(Math.min(1, (time - start) / duration));
       apply({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t, w: from.w + (to.w - from.w) * t });
-      if (t < 1) flight.current = requestAnimationFrame(step);
+      flight.current = t < 1 ? requestAnimationFrame(step) : 0;
     };
     flight.current = requestAnimationFrame(step);
   };
@@ -260,6 +401,7 @@ export function RingGraph({
   if (hood && hood.size <= NAMED_NEIGHBOURS + 1) for (const id of hood) named.add(id);
   else if (focused) named.add(focused);
   const moving = !!focused && !still && !paused;
+  const litCables = moving ? scene.cables.filter(({ pair }) => pair.source === focused || pair.target === focused) : [];
 
   const place = (id: string, side: Side | undefined): { at: Point; side: Side } => {
     const point = scene.at(id);
@@ -269,30 +411,34 @@ export function RingGraph({
     return { at: { x: point.x + offset[0], y: point.y + offset[1] }, side: chosen };
   };
 
-  const tipAt = (event: PointerEvent, content: { title: string; lines: string[] }) => {
-    const box = frame.current!.getBoundingClientRect();
+  const tipAt = (event: PointerEvent, content: TipContent) => {
+    const element = frame.current;
+    if (!element || flight.current) return;
+    const box = element.getBoundingClientRect();
+    const scale = box.width && element.offsetWidth ? box.width / element.offsetWidth : 1;
     setTip({
-      ...content,
-      left: Math.max(8, Math.min(event.clientX - box.left + 14, box.width - 260)),
-      top: Math.max(8, Math.min(event.clientY - box.top + 14, box.height - 170)),
+      content,
+      anchor: { x: (event.clientX - box.left) / scale - element.clientLeft, y: (event.clientY - box.top) / scale - element.clientTop },
     });
   };
 
   const onDown = (event: PointerEvent<SVGRectElement>) => {
-    drag.current = { x: event.clientX, y: event.clientY, moved: false };
+    const width = svg.current?.getBoundingClientRect().width;
+    drag.current = { x: event.clientX, y: event.clientY, scale: width && size.w ? width / size.w : 1, moved: false };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
   const onMove = (event: PointerEvent<SVGRectElement>) => {
     const start = drag.current;
-    if (!start) return;
+    if (!start || !size.w) return;
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
     if (!start.moved && Math.hypot(dx, dy) < 4) return;
     start.moved = true;
     cancelAnimationFrame(flight.current);
-    const inv = camera.current.w / size.w;
+    flight.current = 0;
+    const inv = camera.current.w / (size.w * start.scale);
     apply({ ...camera.current, x: camera.current.x - dx * inv, y: camera.current.y - dy * inv });
-    drag.current = { x: event.clientX, y: event.clientY, moved: true };
+    drag.current = { ...start, x: event.clientX, y: event.clientY, moved: true };
     setTip(null);
   };
   const onUp = () => {
@@ -312,9 +458,6 @@ export function RingGraph({
             <pattern id={`${uid}-dots`} width={22} height={22} patternUnits="userSpaceOnUse">
               <circle cx={1} cy={1} r={0.9} className="ring-dot" />
             </pattern>
-            <filter id={`${uid}-glow`} x="-20%" y="-20%" width="140%" height="140%">
-              <feGaussianBlur stdDeviation={2.4} />
-            </filter>
             {(Object.keys(ROLES) as Role[]).map((key) => {
               const color = hex(ROLES[key].rgb);
               return (
@@ -330,7 +473,7 @@ export function RingGraph({
 
           <rect
             x={-1e5} y={-1e5} width={2e5} height={2e5} fill={`url(#${uid}-dots)`} className="ring-ground"
-            onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+            onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { drag.current = null; }}
           />
 
           {scene.boxes.map((box, index) => (
@@ -340,33 +483,20 @@ export function RingGraph({
             />
           ))}
 
-          <g filter={`url(#${uid}-glow)`} className="ring-glow">
-            {scene.cables.map((item) => {
-              const lit = !!focused && (item.pair.source === focused || item.pair.target === focused);
-              return (
-                <path
-                  key={item.pair.id} d={item.d} stroke={item.color} strokeWidth={item.width + 3} vectorEffect="non-scaling-stroke"
-                  opacity={hood && !lit ? 0 : lit ? 0.7 : item.alpha * 0.45}
-                />
-              );
-            })}
-          </g>
-
           <g className="ring-cables">
             {scene.cables.map((item) => {
               const lit = !!focused && (item.pair.source === focused || item.pair.target === focused);
-              const style = { "--delay": `${Math.round(Math.min(1, Math.max(0, (scene.at(item.pair.source).x - scene.whole.x) / scene.whole.w)) * 420)}ms` } as CSSProperties;
               return (
                 <g key={item.pair.id} className={hood && !lit ? "faded" : undefined}>
+                  {lit && <path d={item.d} className="ring-cable-halo" stroke={item.color} strokeWidth={item.width + 4} vectorEffect="non-scaling-stroke" />}
                   <path
-                    d={item.d} pathLength={100} className="ring-cable" stroke={item.color} strokeWidth={item.width}
-                    vectorEffect="non-scaling-stroke" opacity={lit ? 1 : item.alpha} style={style}
+                    d={item.d} className="ring-cable" stroke={item.color} strokeWidth={item.width}
+                    vectorEffect="non-scaling-stroke" opacity={lit ? 1 : item.alpha}
                   />
-                  <path d={item.arrow} fill={item.color} opacity={lit ? 1 : item.alpha} className="ring-arrow" style={style} />
+                  <path d={item.arrow} fill={item.color} opacity={lit ? 1 : item.alpha} />
                   <path
                     d={item.d} className="ring-hit" vectorEffect="non-scaling-stroke"
-                    onPointerEnter={(event) => tipAt(event, pairTip(item.pair))}
-                    onPointerMove={(event) => tipAt(event, pairTip(item.pair))}
+                    onPointerEnter={(event) => tipAt(event, { kind: "transfer", pair: item.pair })}
                     onPointerLeave={() => setTip(null)}
                   />
                 </g>
@@ -374,13 +504,11 @@ export function RingGraph({
             })}
           </g>
 
-          {moving && (
+          {litCables.length > 0 && (
             <g className="ring-pulses" aria-hidden="true">
-              {scene.cables
-                .filter((item) => item.pair.source === focused || item.pair.target === focused)
-                .map((item, index) => (
+              {litCables.map((item, index) => (
                   <g key={item.pair.id} style={{ "--delay": `${(index * -0.37).toFixed(2)}s` } as CSSProperties}>
-                    <path d={item.d} pathLength={100} className="ring-pulse halo" vectorEffect="non-scaling-stroke" filter={`url(#${uid}-glow)`} />
+                    <path d={item.d} pathLength={100} className="ring-pulse halo" vectorEffect="non-scaling-stroke" />
                     <path d={item.d} pathLength={100} className="ring-pulse" vectorEffect="non-scaling-stroke" />
                   </g>
                 ))}
@@ -393,24 +521,25 @@ export function RingGraph({
             const r = scene.radius.get(node.id)!;
             const color = hex(ROLES[role].rgb);
             const picked = node.id === selected;
-            const style = { "--delay": `${Math.round(Math.min(1, Math.max(0, (point.x - scene.whole.x) / scene.whole.w)) * 420)}ms` } as CSSProperties;
             return (
               <g
                 key={node.id} transform={`translate(${point.x.toFixed(1)} ${point.y.toFixed(1)})`}
                 className={`ring-node${hood && !hood.has(node.id) ? " faded" : ""}${node.id === focused ? " focus" : ""}`}
                 onPointerEnter={(event) => {
+                  if (flight.current) return;
                   setHover(node.id);
                   tipAt(event, {
-                    title: node.id,
-                    lines: accountLines(node, role, scene.degree.get(node.id) ?? 0, scene.own.get(node.id) ?? 0, !!onSelect),
+                    kind: "account", node, role,
+                    transfers: scene.degree.get(node.id) ?? 0, selfTransfers: scene.own.get(node.id) ?? 0,
                   });
                 }}
                 onPointerLeave={() => { setHover(null); setTip(null); }}
-                onClick={() => onSelect?.(picked ? null : node.id)}
+                onClick={() => { setHover(null); setTip(null); onSelect?.(picked ? null : node.id); }}
               >
-                <g className="ring-body" style={style}>
+                <g className="ring-body">
                   <circle r={r + 5} fill={color} className="ring-halo" />
-                  <circle r={r} fill={`url(#${glass(role)})`} stroke={color} className="ring-glass" vectorEffect="non-scaling-stroke" />
+                  <circle r={r} fill={`url(#${glass(role)})`} stroke={color} className="ring-glass" vectorEffect="non-scaling-stroke"
+                    data-tooltip-account={hover && hood?.has(node.id) ? node.id : undefined} />
                   <circle r={r} fill={color} className={picked ? "ring-flood on" : "ring-flood"} />
                   <circle r={r * 0.42} cx={-r * 0.28} cy={-r * 0.32} className="ring-shine" />
                 </g>
@@ -422,7 +551,7 @@ export function RingGraph({
           <g className="ring-labels" aria-hidden="true">
             {[...named].map((id) => {
               const { at, side } = place(id, scene.placed.sides.get(id));
-              return <Label key={id} at={at} side={side} text={id} strong={id === focused} />;
+              return <Label key={id} at={at} side={side} text={id} strong={id === focused} protect={!!hover && hood?.has(id)} />;
             })}
             {scene.placed.bands.map((band) => (
               <g key={band.label} transform={`translate(${band.at.x.toFixed(1)} ${band.at.y.toFixed(1)})`}>
@@ -435,12 +564,7 @@ export function RingGraph({
             ))}
           </g>
         </svg>
-        {tip && (
-          <div className="graph-tooltip" role="tooltip" style={{ left: tip.left, top: tip.top }}>
-            <strong className="mono">{tip.title}</strong>
-            {tip.lines.map((line) => <span className="mono" key={line}>{line}</span>)}
-          </div>
-        )}
+        {tip && <RingTooltip tip={tip} size={size} selected={selected} selectable={!!onSelect} />}
       </div>
       <div className="graph-controls">
         <div className="graph-legend">

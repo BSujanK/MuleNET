@@ -1,15 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, type CSSProperties } from "react";
+import { memo, useCallback, useMemo, useState, type CSSProperties } from "react";
 import { count, decimal, timestamp } from "../lib/format";
 import type { RingEdge, RingNode } from "../lib/types";
 import { CopyButton } from "./copy-button";
+import { Pagination } from "./pagination";
 import { RingGraph } from "./ring-graph";
 import { edgeRgb, ROLES, roles } from "./transfer-graph";
 import { Risk, Status } from "./ui";
 
 const tint = (rgb: [number, number, number]) => ({ "--tint": rgb.join(" ") }) as CSSProperties;
+const RECORDS_PER_PAGE = 8;
+const NetworkGraph = memo(RingGraph);
 
 type Flow = { n_in: number; n_out: number; usd_in: number; usd_out: number };
 
@@ -17,6 +20,12 @@ export function RingNetwork({
   ringId, nodes, edges, summary,
 }: { ringId: number; nodes: RingNode[]; edges: RingEdge[]; summary: string }) {
   const [selected, setSelected] = useState<string | null>(null);
+  const [accountPage, setAccountPage] = useState(1);
+  const [transferPage, setTransferPage] = useState(1);
+  const selectAccount = useCallback((id: string | null) => {
+    setSelected(id);
+    setTransferPage(1);
+  }, []);
 
   const flows = useMemo(() => {
     const totals = new Map<string, Flow>(nodes.map((node) => [node.id, { n_in: 0, n_out: 0, usd_in: 0, usd_out: 0 }]));
@@ -32,18 +41,20 @@ export function RingNetwork({
   const accounts = useMemo(() => [...nodes].sort((a, b) => b.risk - a.risk || a.id.localeCompare(b.id)), [nodes]);
   const ordered = useMemo(() => [...edges].sort((a, b) => a.ts - b.ts || a.id - b.id), [edges]);
   const transfers = selected ? ordered.filter((edge) => edge.source === selected || edge.target === selected) : ordered;
+  const visibleAccounts = accounts.slice((accountPage - 1) * RECORDS_PER_PAGE, accountPage * RECORDS_PER_PAGE);
+  const visibleTransfers = transfers.slice((transferPage - 1) * RECORDS_PER_PAGE, transferPage * RECORDS_PER_PAGE);
 
   return (
     <>
       <section className="glow-panel light-iris panel" aria-labelledby="ring-graph">
         <h2 id="ring-graph">Transfer network</h2>
-        <RingGraph
+        <NetworkGraph
           nodes={nodes}
           edges={edges}
           label={`Directed transfer graph for ring ${ringId}`}
           summary={summary}
           selected={selected}
-          onSelect={setSelected}
+          onSelect={selectAccount}
         />
       </section>
       <section className="glow-panel light-iris panel" aria-labelledby="records">
@@ -55,14 +66,17 @@ export function RingNetwork({
               <h3 id="record-accounts">Accounts <span className="mono">{count(accounts.length)}</span></h3>
               <span className="muted">Highest risk first</span>
             </header>
+            {accounts.length > RECORDS_PER_PAGE && <Pagination label="Ring account pages" page={accountPage}
+              hasNext={accountPage * RECORDS_PER_PAGE < accounts.length}
+              previous={() => setAccountPage(accountPage - 1)} next={() => setAccountPage(accountPage + 1)} />}
             {accounts.length ? (
               <ul className="record-list" aria-label="Ring accounts">
-                {accounts.map((node) => {
+                {visibleAccounts.map((node) => {
                   const flow = flows.get(node.id)!;
                   const active = node.id === selected;
                   return (
                     <li key={node.id} className={`record-card account-card${active ? " active" : ""}`} style={tint(ROLES[role.get(node.id)!].rgb)}>
-                      <button type="button" className="record-pick" aria-pressed={active} onClick={() => setSelected(active ? null : node.id)}>
+                      <button type="button" className="record-pick" aria-pressed={active} onClick={() => selectAccount(active ? null : node.id)}>
                         <span className="mono record-title">{node.id}</span>
                         <span className="record-meta">{ROLES[role.get(node.id)!].label} · Bank <span className="mono">{node.bank}</span></span>
                       </button>
@@ -90,13 +104,16 @@ export function RingNetwork({
               {selected ? (
                 <span className="record-filter">
                   <span className="muted">Of <span className="mono">{selected}</span></span>
-                  <button type="button" onClick={() => setSelected(null)}>Show all</button>
+                  <button type="button" onClick={() => selectAccount(null)}>Show all</button>
                 </span>
               ) : <span className="muted">Oldest first</span>}
             </header>
+            {transfers.length > RECORDS_PER_PAGE && <Pagination label="Ring transfer pages" page={transferPage}
+              hasNext={transferPage * RECORDS_PER_PAGE < transfers.length}
+              previous={() => setTransferPage(transferPage - 1)} next={() => setTransferPage(transferPage + 1)} />}
             {transfers.length ? (
               <ul className="record-list" aria-label="Ring transfers" aria-live="polite">
-                {transfers.map((edge) => {
+                {visibleTransfers.map((edge) => {
                   const direction = selected ? (edge.source === selected ? "Sent" : "Received") : null;
                   return (
                     <li key={edge.id} className={`record-card transfer-card${edge.is_laundering ? " laundering" : ""}`} style={tint(edgeRgb(edge.prob))}>

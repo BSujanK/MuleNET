@@ -1,12 +1,14 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { EarlyWarning } from "../components/early-warning";
+import { EarlyReplay } from "../components/early-replay";
 import { timestamp } from "../lib/format";
 import { mockApi, summary } from "./early-fixtures";
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -72,6 +74,32 @@ test("loads the replay for the time the slider is moved to", async () => {
   await vi.waitFor(() => expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
     expect.stringContaining(`/api/early/timeline?at=${start}`),
   ]));
+});
+
+test("updates the replay ring list while playing even when a snapshot takes longer than one tick", async () => {
+  vi.useFakeTimers();
+  const start = summary.window.start_ts;
+  const end = start + 3 * 3600;
+  vi.stubGlobal("fetch", (url: string) => {
+    const at = Number(new URL(url).searchParams.get("at"));
+    const ring = { ring_id: at === start ? 21 : 22, first_alert_ts: at, formed_ts: at, last_ts: at,
+      n_accounts: 3, n_edges: at === start ? 2 : 3, usd: 100, max_prob: 0.9, matched_type: null };
+    const response = new Response(JSON.stringify({ at, alerts: ring.n_edges, rings: at === end ? [] : [ring], hourly: [] }));
+    return new Promise((resolve) => setTimeout(() => resolve(response), at === end ? 0 : 700));
+  });
+  render(<EarlyReplay start={start} end={end} />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+
+  fireEvent.click(screen.getByRole("button", { name: "Play" }));
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(screen.getByRole("link", { name: "Ring 21" })).toBeTruthy();
+  expect(screen.getByLabelText("Replay time")).toHaveProperty("value", String(start));
+
+  await act(async () => { await vi.advanceTimersByTimeAsync(450); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+  expect(screen.getByRole("link", { name: "Ring 22" })).toBeTruthy();
+  expect(screen.getByLabelText("Replay time")).toHaveProperty("value", String(start + 3600));
+  expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
 });
 
 test("lists replay rings by the time they became rings, one row per fragment, with the hindsight label", async () => {

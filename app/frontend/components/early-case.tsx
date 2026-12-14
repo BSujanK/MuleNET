@@ -123,7 +123,12 @@ export function EarlyCase({ detail }: { detail: EarlyRingDetail }) {
             </tr></thead>
             <tbody>{watchlist.map((account) => (
               <tr key={account.acct_key}>
-                <th scope="row"><AccountLink id={account.acct_key} copy /></th>
+                <th scope="row">
+                  {account.has_profile === false ? <>
+                    <span className="mono">{account.acct_key}</span><CopyButton value={account.acct_key} kind="account" />
+                    <span className="row-note muted">Account profile unavailable</span>
+                  </> : <AccountLink id={account.acct_key} copy />}
+                </th>
                 <td className="numeric">{score(account.score)}</td><td className="numeric">{count(account.links)}</td>
               </tr>
             ))}</tbody>

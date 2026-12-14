@@ -52,3 +52,16 @@ test("picking a node in the graph filters the transfers the same way", async () 
   expect(transferIds()).toEqual(["20", "30"]);
   expect(screen.getByRole("button", { name: /^002:C/ })).toHaveProperty("ariaPressed", "true");
 });
+
+test("pages through transfers and returns to the first page when an account is selected", async () => {
+  const user = userEvent.setup();
+  const repeated = Array.from({ length: 10 }, (_, index) => ({ ...edges[1], id: index + 1 }));
+  render(<RingNetwork ringId={7} nodes={nodes} edges={repeated} summary="3 accounts" />);
+
+  const pager = within(screen.getByRole("navigation", { name: "Ring transfer pages" }));
+  expect(transferIds()).toHaveLength(8);
+  await user.click(pager.getByRole("button", { name: "Next" }));
+  expect(transferIds()).toEqual(["9", "10"]);
+  await user.click(screen.getByRole("button", { name: "node 001:A" }));
+  expect(transferIds()).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
+});

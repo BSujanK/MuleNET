@@ -20,8 +20,10 @@ export type GraphEdge = Omit<RingEdge, "is_laundering" | "amount"> & {
   currency?: string;
 };
 
+const paidAmount = (amount: number, currency?: string) => `${decimal(amount)}${currency ? ` ${currency}` : ""}`;
+
 export const paidLine = (edge: GraphEdge) =>
-  edge.amount === null ? "Paid: no USD rate" : `Paid ${decimal(edge.amount)}${edge.currency ? ` ${edge.currency}` : ""}`;
+  edge.amount === null ? "Paid: no USD rate" : `Paid ${paidAmount(edge.amount, edge.currency)}`;
 
 type Rgb = [number, number, number];
 const AMBER: Rgb = [255, 184, 107];
@@ -76,23 +78,38 @@ export function accountLines(node: GraphNode, role: Role, transfers: number, toI
   ];
 }
 
-/** Tooltip title and lines for the transfers between one sender and receiver. */
-export function pairTip(pair: Pair) {
+export function pairDetails(pair: Pair) {
   const first = pair.transfers[0];
   const single = pair.transfers.length === 1;
   const times = pair.transfers.map((edge) => edge.ts);
-  const paid = pair.transfers.every((edge) => edge.amount !== null)
+  const totalPaid = pair.transfers.every((edge) => edge.amount !== null)
     ? pair.transfers.reduce((total, edge) => total + (edge.amount ?? 0), 0) : null;
+  const paid = single ? first.amount : totalPaid;
   return {
     title: single ? `Transfer ${first.id}` : `${count(pair.transfers.length)} transfers`,
+    start: timestamp(Math.min(...times)),
+    end: single ? null : timestamp(Math.max(...times)),
+    paid: paid === null ? null : paidAmount(paid, single ? first.currency : undefined),
+    probabilityLabel: single ? "Probability" : "Highest probability",
+    probability: pair.prob === null ? null : percent(pair.prob),
+    status: pair.transfers.some((edge) => edge.is_laundering !== null)
+      ? single ? (pair.known ? "Known laundering" : "Legitimate") : `${count(pair.known)} known laundering`
+      : null,
+  };
+}
+
+/** Tooltip title and lines for the transfers between one sender and receiver. */
+export function pairTip(pair: Pair) {
+  const details = pairDetails(pair);
+  const single = pair.transfers.length === 1;
+  return {
+    title: details.title,
     lines: [
       `${pair.source} → ${pair.target}`,
-      single ? `${timestamp(first.ts)} UTC` : `${timestamp(Math.min(...times))} to ${timestamp(Math.max(...times))} UTC`,
-      single ? paidLine(first) : paid === null ? "Paid: no USD rate for some" : `Paid ${decimal(paid)} in total`,
-      pair.prob === null ? "Score unavailable" : `${single ? "Probability" : "Highest probability"} ${percent(pair.prob)}`,
-      ...(pair.transfers.some((edge) => edge.is_laundering !== null)
-        ? [single ? (pair.known ? "Known laundering" : "Legitimate") : `${count(pair.known)} known laundering`]
-        : []),
+      `${details.start}${details.end ? ` to ${details.end}` : ""} UTC`,
+      single ? paidLine(pair.transfers[0]) : details.paid === null ? "Paid: no USD rate for some" : `Paid ${details.paid} in total`,
+      details.probability === null ? "Score unavailable" : `${details.probabilityLabel} ${details.probability}`,
+      ...(details.status ? [details.status] : []),
     ],
   };
 }

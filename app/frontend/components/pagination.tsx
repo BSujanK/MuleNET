@@ -1,10 +1,10 @@
 export function Pagination({
-  page, size, hasNext, previous, next,
+  page, size, hasNext, previous, next, label = "Table pagination",
 }: {
-  page: number; size?: number; hasNext: boolean; previous: () => void; next: () => void;
+  page: number; size?: number; hasNext: boolean; previous: () => void; next: () => void; label?: string;
 }) {
   return (
-    <nav className="pagination" aria-label="Table pagination">
+    <nav className="pagination" aria-label={label}>
       <div role="status">
         Page <span className="mono">{page}</span>
         {size !== undefined && <span className="muted"> · <span className="mono">{size}</span> {size === 1 ? "record" : "records"}</span>}

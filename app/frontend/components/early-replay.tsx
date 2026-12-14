@@ -30,39 +30,56 @@ function AlertStrip({ hourly, at }: { hourly: EarlyTimeline["hourly"]; at: numbe
 
 export function EarlyReplay({ start, end }: { start: number; end: number }) {
   const sliderId = useId();
-  const [at, setAt] = useState(end);
+  const [{ at, delay }, setRequest] = useState({ at: end, delay: 0 });
   const [playing, setPlaying] = useState(false);
   const [timeline, setTimeline] = useState<EarlyTimeline>();
   const [error, setError] = useState<string | null>(null);
-  const running = playing && at < end;
+  const [attempt, setAttempt] = useState(0);
+  const waiting = timeline?.at !== at;
+  const running = playing && (at < end || waiting);
+  const clock = running && timeline ? timeline.at : at;
 
   useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => setAt((previous) => Math.min(previous + hour, end)), 400);
-    return () => clearInterval(timer);
-  }, [running, end]);
+    if (!running || waiting) return;
+    const timer = setTimeout(() => setRequest({ at: Math.min(at + hour, end), delay: 0 }), 400);
+    return () => clearTimeout(timer);
+  }, [running, waiting, at, end]);
 
   useEffect(() => {
+    if (!waiting) return;
     const controller = new AbortController();
-    const timer = setTimeout(() => {
+    function load() {
       void getApi("/early/timeline", new URLSearchParams({ at: String(at) }).toString(), controller.signal).then((result) => {
         if (controller.signal.aborted) return;
-        if (result.ok) setTimeline(result.data);
-        setError(result.ok ? null : result.message);
+        if (result.ok) {
+          setTimeline(result.data);
+        } else {
+          setError(result.message);
+          setPlaying(false);
+        }
       });
-    }, 200);
+    }
+    const timer = delay ? setTimeout(load, delay) : undefined;
+    if (!delay) load();
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [at]);
+  }, [at, delay, waiting, attempt]);
+
+  function retry() {
+    setError(null);
+    setAttempt((previous) => previous + 1);
+  }
 
   function toggle() {
     if (running) {
       setPlaying(false);
+      if (timeline) setRequest({ at: timeline.at, delay: 0 });
       return;
     }
-    if (at >= end) setAt(start);
+    if (error) retry();
+    else if (at >= end) setRequest({ at: start, delay: 0 });
     setPlaying(true);
   }
 
@@ -76,15 +93,16 @@ export function EarlyReplay({ start, end }: { start: number; end: number }) {
       <div className="clock">
         <button type="button" onClick={toggle} aria-pressed={running}>{running ? "Pause" : "Play"}</button>
         <label htmlFor={sliderId} className="sr-only">Replay time</label>
-        <input id={sliderId} type="range" min={start} max={end} step={hour} value={at}
-          aria-valuetext={`${timestamp(at)} UTC`}
+        <input id={sliderId} type="range" min={start} max={end} step={hour} value={clock}
+          aria-valuetext={`${timestamp(clock)} UTC`}
           onChange={(event) => {
             setPlaying(false);
-            setAt(Number(event.target.value));
+            setError(null);
+            setRequest({ at: Number(event.target.value), delay: 150 });
           }} />
-        <output className="mono" htmlFor={sliderId}>{timestamp(at)} UTC</output>
+        <output className="mono" htmlFor={sliderId}>{timestamp(clock)} UTC</output>
       </div>
-      {error && <Status kind="error">{error}</Status>}
+      {error && <Status kind="error" retry={retry}>{error}</Status>}
       {timeline ? (
         <>
           <div className="replay-summary">
@@ -93,7 +111,7 @@ export function EarlyReplay({ start, end }: { start: number; end: number }) {
               <p className="kpi-value">{count(timeline.alerts)}</p>
             </div>
             <div className="strip-frame">
-              <AlertStrip hourly={timeline.hourly} at={at} />
+              <AlertStrip hourly={timeline.hourly} at={timeline.at} />
               <p className="kpi-note">Alerts per hour, 9–18 Sep. The line marks the clock.</p>
             </div>
           </div>
